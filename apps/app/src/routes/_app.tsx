@@ -8,8 +8,7 @@ export const Route = createFileRoute("/_app")({
 function AppLayout() {
   return (
     <>
-      <Header />
       <Outlet />
     </>
-  )
+  );
 }

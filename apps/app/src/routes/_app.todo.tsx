@@ -5,5 +5,9 @@ export const Route = createFileRoute("/_app/todo")({
 });
 
 function RouteComponent() {
-	return <div>Hello "/todo"!</div>;
+	return (
+		<div>
+			Hello
+		</div>
+	);
 }
