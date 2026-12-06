@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-export const Route = createFileRoute("/todo")({
+export const Route = createFileRoute("/_app/todo")({
 	component: RouteComponent,
 });
 

@@ -1,5 +1,6 @@
 import { createRootRoute, HeadContent, Scripts } from "@tanstack/react-router";
 import type { ReactNode } from "react";
+import "../styles/reset.css";
 
 export const Route = createRootRoute({
 	head: () => ({

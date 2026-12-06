@@ -6,7 +6,7 @@ const getServerStatus = createServerFn({ method: "GET" }).handler(() =>
 	readApiStatus(),
 );
 
-export const Route = createFileRoute("/status")({
+export const Route = createFileRoute("/_app/status")({
 	loader: () => getServerStatus(),
 	headers: () => ({ "Cache-Control": "no-store" }),
 	component: Status,
