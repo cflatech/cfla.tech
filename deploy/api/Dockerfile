@@ -14,6 +14,7 @@ FROM node:24-alpine
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=build --chown=node:node /runtime/ ./
+RUN mkdir -m 700 -p /var/lib/cfla && chown node:node /var/lib/cfla
 USER node
 EXPOSE 8787 8788
 CMD ["node", "dist/public-server.js"]

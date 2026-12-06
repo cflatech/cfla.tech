@@ -1,19 +1,15 @@
 import '@tanstack/react-start/server-only';
-import { createPrivateApiClient } from '@cfla/api-client/private';
-import { getRequestHeader, setResponseHeader } from '@tanstack/react-start/server';
+import { getPrivateApi } from './private-api.server';
 
 export async function readApiStatus() {
-  setResponseHeader('Cache-Control', 'no-store');
-  const assertion = getRequestHeader('Cf-Access-Jwt-Assertion');
+  const api = getPrivateApi();
 
-  if (!assertion) {
+  if (!api) {
     return { state: 'unauthenticated' } as const;
   }
 
-  const baseUrl = process.env.PRIVATE_API_URL ?? 'http://127.0.0.1:8788';
-
   try {
-    const { data, response } = await createPrivateApiClient(baseUrl, assertion).GET('/api/v1/status', {
+    const { data, response } = await api.GET('/api/v1/status', {
       signal: AbortSignal.timeout(6000),
     });
 

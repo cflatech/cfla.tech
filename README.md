@@ -37,6 +37,7 @@ front の既定ポートが使用中の場合は、起動ログに表示され�
 ページはそれぞれ `apps/front/src/pages/` と `apps/app/src/routes/` に配置します。
 Hono は公開 API を `127.0.0.1:8787`、非公開 API を `127.0.0.1:8788` で起動します。開発中の Astro は `/api/v1/public/site` を公開 API へ転送します。
 `app` の `/status` は非公開 API から確認時刻を取得します。ローカルでも非公開 API は有効な Access JWT を要求し、通常のローカルアクセスでは `/status` に認証案内を表示します。`app` の `/healthz` は Docker のヘルスチェック用です。
+`app` の `/todo` も有効な Access JWT を要求します。開発時の ToDo は `apps/api/.data/todos.sqlite` に保存されます。保存先を変える場合は `TODO_DB_PATH` を指定します。
 
 ```sh
 pnpm --filter @cfla/front dev
@@ -119,8 +120,6 @@ Cloudflare 管理画面で設定するリモート管理 Tunnel を使用しま�
    既存の `app` の A / AAAA / CNAME レコードが競合する場合は、そのレコードを削除してから追加します。
    `app` の DNS は Tunnel の `<UUID>.cfargotunnel.com` を指すプロキシ有効な CNAME にします。
 
-`app` 全体を Access で保護し、HTTP-01 用の Bypass 設定は作成しません。
-以前に `app.cfla.tech/.well-known/acme-challenge/*` の Bypass アプリを作成した場合は削除してください。
 `www` の DNS は配信サーバーを指したままにします。
 `api-private` は Access の署名鍵取得に HTTPS（TCP 443）の送信接続を使います。
 
@@ -157,3 +156,28 @@ docker compose up -d --build front
 初回移行は `.env.access` を設定し、`docker compose up -d --build api-public api-private front app proxy` で API と呼び出し側を更新します。
 更新後は `www.cfla.tech` と `/api/v1/public/site`、Access にログインした状態で `app.cfla.tech` のトップページと `/status` を確認します。
 切り戻しには、更新前のイメージと、そのイメージに対応する Compose 設定を使います。
+
+### ToDo のデプロイとバックアップ
+
+ToDo の変更は `docker compose up -d --build api-private app` で反映します。ログイン後に `/todo` を開けます。
+SQLite は Compose の `todo_data` ボリュームに保存されます。コンテナの再作成後もデータを保持します。`docker compose down -v` はボリュームも削除します。
+
+稼働中のデータベースから、SQLite のバックアップ機能で一貫したコピーを取得できます。
+
+```sh
+umask 077
+mkdir -p ~/.local/state/cfla-backups
+docker compose exec -T api-private node dist/todo-backup.js backup > \
+  ~/.local/state/cfla-backups/"todos-$(date -u +%Y%m%dT%H%M%SZ).sqlite"
+```
+
+復元すると現在の ToDo がバックアップ時点の状態に戻ります。復元直前のバックアップも取得し、`todos-backup.sqlite` を読み込むファイル名に置き換えます。
+
+```sh
+docker compose stop api-private
+docker compose run --rm --no-deps -T --entrypoint node api-private dist/todo-backup.js restore \
+  < ~/.local/state/cfla-backups/todos-backup.sqlite &&
+  docker compose up -d api-private
+```
+
+復元後は Cloudflare Access でログインし、`/todo` でタスクの本文と完了状態を確認します。

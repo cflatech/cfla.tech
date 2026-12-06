@@ -9,3 +9,4 @@
 **/.tanstack
 **/.turbo
 apps/app/src/routeTree.gen.ts
+apps/api/.data

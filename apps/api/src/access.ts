@@ -1,6 +1,7 @@
 import process from 'node:process';
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from 'jose';
-import type { AccessTokenVerifier } from './private.ts';
+
+export type AccessTokenVerifier = (token: string) => Promise<string | undefined>;
 
 export function createAccessTokenVerifier(
   issuer: string,
@@ -16,9 +17,11 @@ export function createAccessTokenVerifier(
         requiredClaims: ['exp', 'sub', 'type'],
       });
 
-      return payload.type === 'app' && typeof payload.sub === 'string' && payload.sub.length > 0;
+      if (payload.type === 'app' && typeof payload.sub === 'string' && payload.sub.length > 0) {
+        return payload.sub;
+      }
     } catch {
-      return false;
+      return undefined;
     }
   };
 }
