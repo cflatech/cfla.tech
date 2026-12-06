@@ -10,3 +10,4 @@ dist/
 !.env.example
 !.env.*.example
 /apps/app/src/routeTree.gen.ts
+/apps/api/.data/

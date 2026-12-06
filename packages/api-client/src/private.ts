@@ -1,5 +1,7 @@
 import createClient from 'openapi-fetch';
-import type { paths } from './generated/private';
+import type { components, paths } from './generated/private';
+
+export type Todo = components['schemas']['Todo'];
 
 export function createPrivateApiClient(baseUrl: string, assertion: string) {
   return createClient<paths>({
