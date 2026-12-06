@@ -10,7 +10,6 @@ export const headerOutside = style({
             position: "sticky",
             top: 0,
             backgroundColor: "Canvas",
-            height: "3rem",
             background: vars.color.main,
             display: "flex",
             justifyContent: "center",
@@ -25,20 +24,24 @@ export const logo = style({
 
 export const header = style({
     alignItems: "center",
-    height: "100%",
-    paddingLeft: "0.5rem",
-    paddingRight: "0.5rem",
+    boxSizing: "border-box",
+    minHeight: "3rem",
+    padding: "0.25rem 0.5rem",
     width: "100%",
     maxWidth: "64rem",
     display: "flex",
+    flexWrap: "wrap",
+    gap: "0.25rem 0.5rem",
+    overflowWrap: "anywhere",
     justifyContent: "space-between"
 })
 
 export const headerList = style({
     display: "flex",
+    flexWrap: "wrap",
     listStyle: "none",
     justifyContent: "flex-start",
-    gap: "1rem",
+    gap: "0.25rem 1rem",
 });
 
 export const headerListItem = style({

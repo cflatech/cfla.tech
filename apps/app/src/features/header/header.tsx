@@ -12,13 +12,15 @@ export function Header() {
         <header className={headerOutside}>
             <div className={header}>
                 <div className={logo}>CFLA.TECH</div>
-                <ul className={headerList}>
-                    {links.map(({ link, title }) => (
-                        <li key={link} className={headerListItem}>
-                            <Link to={link} className={headerListItemLink}>{title}</Link>
-                        </li>
-                    ))}
-                </ul>
+                <nav>
+                    <ul className={headerList}>
+                        {links.map(({ link, title }) => (
+                            <li key={link} className={headerListItem}>
+                                <Link to={link} className={headerListItemLink}>{title}</Link>
+                            </li>
+                        ))}
+                    </ul>
+                </nav>
             </div>
         </header>
     );
