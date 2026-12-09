@@ -1,6 +1,10 @@
-import { type FormEvent, useEffect, useState } from "react";
+import type { components } from "@cfla/api-client/private";
+import { type FormEvent, useRef, useState } from "react";
 import * as styles from "./todo.css";
-import { type Todo, useTodos } from "./todo-storage";
+import { createTodo, updateTodo } from "./todo-functions";
+import { useTodos } from "./use-todos";
+
+type Todo = components["schemas"]["Todo"];
 
 const dateTimeFormat = new Intl.DateTimeFormat("ja-JP", {
 	dateStyle: "medium",
@@ -10,124 +14,82 @@ const dayFormat = new Intl.DateTimeFormat("ja-JP", {
 	month: "long",
 	day: "numeric",
 	weekday: "short",
+	timeZone: "UTC",
 });
-
-function dateKey(date: Date) {
-	return [date.getFullYear(), date.getMonth() + 1, date.getDate()].join("-");
-}
-
-function useToday() {
-	const [today, setToday] = useState<Date | null>(null);
-
-	useEffect(() => {
-		let timer: number;
-		function refresh() {
-			window.clearTimeout(timer);
-			const now = new Date();
-			setToday(now);
-			const midnight = new Date(now);
-			midnight.setHours(24, 0, 0, 0);
-			timer = window.setTimeout(refresh, midnight.getTime() - now.getTime());
-		}
-		refresh();
-		window.addEventListener("focus", refresh);
-		document.addEventListener("visibilitychange", refresh);
-		return () => {
-			window.clearTimeout(timer);
-			window.removeEventListener("focus", refresh);
-			document.removeEventListener("visibilitychange", refresh);
-		};
-	}, []);
-
-	return today;
-}
 
 type TodoActions = {
 	complete: (id: string, checked: boolean) => void;
-	selectDay: (id: string, inToday: boolean) => void;
+	selectDay: (id: string, selected: boolean) => void;
 	archive: (id: string) => void;
-	reorder: (id: string, inToday: boolean, step: -1 | 1) => void;
+	reorder: (id: string, direction: "up" | "down") => void;
 };
 
 export function TodoPage() {
-	const { todos, error, save } = useTodos();
-	const today = useToday();
+	const { list, error, pending, refresh, save } = useTodos();
 	const [title, setTitle] = useState("");
-	const [adding, setAdding] = useState(false);
+	// Reuse the submission ID if the request was saved but the reply was lost.
+	const submission = useRef<components["schemas"]["CreateTodo"] | null>(null);
 
 	async function addTodo(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
 		const trimmedTitle = title.trim();
-		if (!trimmedTitle || adding) return;
+		if (!trimmedTitle || pending) return;
 
-		const id = crypto.getRandomValues(new Uint32Array(4)).join("-");
-		setAdding(true);
-		const saved = await save((current) => [
-			...current,
-			{
-				id,
-				title: trimmedTitle,
-				createdAt: new Date().toISOString(),
-				completedAt: null,
-				archivedAt: null,
-				todayOn: null,
-			},
-		]);
-		setAdding(false);
-		if (saved) setTitle((value) => (value === title ? "" : value));
+		if (submission.current?.title !== trimmedTitle) {
+			const bytes = crypto.getRandomValues(new Uint8Array(16));
+			const id = Array.from(bytes, (byte) =>
+				byte.toString(16).padStart(2, "0"),
+			).join("");
+			submission.current = { id, title: trimmedTitle };
+		}
+		const data = submission.current;
+		if (await save(() => createTodo({ data }))) {
+			submission.current = null;
+			setTitle((value) => (value === title ? "" : value));
+		}
 	}
 
-	const actions: TodoActions = {
+	const actions: TodoActions | null = list && {
 		complete: (id, checked) =>
-			void save((current) =>
-				current.map((todo) =>
-					todo.id === id && !todo.archivedAt
-						? {
-								...todo,
-								completedAt: checked
-									? (todo.completedAt ?? new Date().toISOString())
-									: null,
-							}
-						: todo,
-				),
+			void save(() =>
+				updateTodo({
+					data: { action: "complete", id, checked, revision: list.revision },
+				}),
 			),
-		selectDay: (id, inToday) =>
-			void save((current) => {
-				const todo = current.find((item) => item.id === id);
-				if (!todo || todo.archivedAt) return current;
-				const todayOn = inToday ? dateKey(new Date()) : null;
-				if (todo.todayOn === todayOn) return current;
-				return [
-					...current.filter((item) => item.id !== id),
-					{ ...todo, todayOn },
-				];
-			}),
+		selectDay: (id, selected) =>
+			void save(() =>
+				updateTodo({
+					data: {
+						action: "selectDay",
+						id,
+						selected,
+						day: list.today,
+						revision: list.revision,
+					},
+				}),
+			),
 		archive: (id) =>
-			void save((current) =>
-				current.map((todo) =>
-					todo.id === id && !todo.archivedAt
-						? { ...todo, archivedAt: new Date().toISOString() }
-						: todo,
-				),
+			void save(() =>
+				updateTodo({
+					data: { action: "archive", id, revision: list.revision },
+				}),
 			),
-		reorder: (id, inToday, step) =>
-			void save((current) => {
-				const todayKey = dateKey(new Date());
-				const list = current.filter(
-					(todo) => !todo.archivedAt && (todo.todayOn === todayKey) === inToday,
-				);
-				const index = list.findIndex((todo) => todo.id === id);
-				const neighbor = list[index + step];
-				if (index === -1 || !neighbor) return current;
-				return current.map((todo) => {
-					if (todo.id === id) return neighbor;
-					if (todo.id === neighbor.id) return list[index];
-					return todo;
-				});
-			}),
+		reorder: (id, direction) =>
+			void save(() =>
+				updateTodo({
+					data: {
+						action: "reorder",
+						id,
+						direction,
+						day: list.today,
+						revision: list.revision,
+					},
+				}),
+			),
 	};
 
-	const todayKey = today && dateKey(today);
+	const todos = list?.todos;
+	const todayKey = list?.today;
 	const active = todos?.filter((todo) => !todo.archivedAt) ?? [];
 	const backlog = active.filter((todo) => todo.todayOn !== todayKey);
 	const selected = active.filter((todo) => todo.todayOn === todayKey);
@@ -141,14 +103,13 @@ export function TodoPage() {
 		<div className={styles.page}>
 			<header className={styles.pageHeading}>
 				<h1>TODO</h1>
-				<p>データはこのブラウザーに保存されます。</p>
 			</header>
 			{error && (
 				<p className={styles.error} role="alert">
 					{error}
 				</p>
 			)}
-			{todos && today ? (
+			{list && actions ? (
 				<>
 					<div className={styles.columns}>
 						<section className={styles.panel} aria-labelledby="todo-backlog">
@@ -170,20 +131,30 @@ export function TodoPage() {
 									<button
 										className={styles.addButton}
 										type="submit"
-										disabled={adding}
+										disabled={pending}
 									>
 										追加
 									</button>
 								</div>
 							</form>
-							<TodoList todos={backlog} inToday={false} actions={actions} />
+							<TodoList
+								todos={backlog}
+								inToday={false}
+								actions={actions}
+								pending={pending}
+							/>
 						</section>
 						<section className={styles.todayPanel} aria-labelledby="todo-today">
 							<div className={styles.panelHeading}>
 								<h2 id="todo-today">今日やること</h2>
-								<span>{dayFormat.format(today)}</span>
+								<span>{dayFormat.format(new Date(list.today))}</span>
 							</div>
-							<TodoList todos={selected} inToday actions={actions} />
+							<TodoList
+								todos={selected}
+								inToday
+								actions={actions}
+								pending={pending}
+							/>
 						</section>
 					</div>
 					<details className={styles.archive}>
@@ -204,8 +175,17 @@ export function TodoPage() {
 						)}
 					</details>
 				</>
+			) : error ? (
+				<button
+					className={styles.actionButton}
+					type="button"
+					disabled={pending}
+					onClick={() => void refresh()}
+				>
+					再読み込み
+				</button>
 			) : (
-				!error && <p role="status">読み込み中…</p>
+				<p role="status">読み込み中…</p>
 			)}
 		</div>
 	);
@@ -215,10 +195,12 @@ function TodoList({
 	todos,
 	inToday,
 	actions,
+	pending,
 }: {
 	todos: Todo[];
 	inToday: boolean;
 	actions: TodoActions;
+	pending: boolean;
 }) {
 	if (todos.length === 0) {
 		return (
@@ -238,6 +220,7 @@ function TodoList({
 						<input
 							className={styles.checkbox}
 							type="checkbox"
+							disabled={pending}
 							checked={todo.completedAt !== null}
 							onChange={(event) =>
 								actions.complete(todo.id, event.target.checked)
@@ -252,8 +235,8 @@ function TodoList({
 							type="button"
 							aria-label="上へ移動"
 							title="上へ移動"
-							disabled={index === 0}
-							onClick={() => actions.reorder(todo.id, inToday, -1)}
+							disabled={pending || index === 0}
+							onClick={() => actions.reorder(todo.id, "up")}
 						>
 							↑
 						</button>
@@ -262,14 +245,15 @@ function TodoList({
 							type="button"
 							aria-label="下へ移動"
 							title="下へ移動"
-							disabled={index === todos.length - 1}
-							onClick={() => actions.reorder(todo.id, inToday, 1)}
+							disabled={pending || index === todos.length - 1}
+							onClick={() => actions.reorder(todo.id, "down")}
 						>
 							↓
 						</button>
 						<button
 							className={styles.selectButton}
 							type="button"
+							disabled={pending}
 							onClick={() => actions.selectDay(todo.id, !inToday)}
 						>
 							{inToday ? "リストに戻す" : "今日やる"}
@@ -277,6 +261,7 @@ function TodoList({
 						<button
 							className={styles.actionButton}
 							type="button"
+							disabled={pending}
 							onClick={() => actions.archive(todo.id)}
 						>
 							アーカイブ

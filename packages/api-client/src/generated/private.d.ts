@@ -20,6 +20,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/todos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listTodos"];
+        put?: never;
+        post: operations["createTodo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["updateTodo"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -31,6 +47,67 @@ export interface components {
         AuthenticationError: {
             /** @enum {string} */
             code: "UNAUTHENTICATED";
+        };
+        TodoList: {
+            todos: components["schemas"]["Todo"][];
+            revision: number;
+            /** Format: date */
+            today: string;
+            rolloverInMs: number;
+        };
+        Todo: {
+            id: string;
+            title: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            completedAt: string | null;
+            /** Format: date-time */
+            archivedAt: string | null;
+            /** Format: date */
+            todayOn: string | null;
+        };
+        TodoConflict: {
+            todos: components["schemas"]["Todo"][];
+            revision: number;
+            /** Format: date */
+            today: string;
+            rolloverInMs: number;
+            /** @enum {string} */
+            code: "TODO_CONFLICT";
+        };
+        CreateTodo: {
+            id: string;
+            title: string;
+        };
+        UpdateTodo: {
+            id: string;
+            revision: number;
+            /** @enum {string} */
+            action: "complete";
+            checked: boolean;
+        } | {
+            id: string;
+            revision: number;
+            /** @enum {string} */
+            action: "selectDay";
+            /** Format: date */
+            day: string;
+            selected: boolean;
+        } | {
+            id: string;
+            revision: number;
+            /** @enum {string} */
+            action: "archive";
+        } | {
+            id: string;
+            revision: number;
+            /** @enum {string} */
+            action: "reorder";
+            /** Format: date */
+            day: string;
+            /** @enum {string} */
+            direction: "up" | "down";
         };
     };
     responses: never;
@@ -66,6 +143,150 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuthenticationError"];
+                };
+            };
+        };
+    };
+    listTodos: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ordered TODOs for the signed-in account */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TodoList"];
+                };
+            };
+            /** @description Missing or invalid Cloudflare Access assertion */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthenticationError"];
+                };
+            };
+        };
+    };
+    createTodo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateTodo"];
+            };
+        };
+        responses: {
+            /** @description Ordered TODOs for the signed-in account */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TodoList"];
+                };
+            };
+            /** @description Invalid TODO request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing or invalid Cloudflare Access assertion */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthenticationError"];
+                };
+            };
+            /** @description The requested change conflicts with the current list */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TodoConflict"];
+                };
+            };
+        };
+    };
+    updateTodo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateTodo"];
+            };
+        };
+        responses: {
+            /** @description Ordered TODOs for the signed-in account */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TodoList"];
+                };
+            };
+            /** @description Invalid TODO request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing or invalid Cloudflare Access assertion */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthenticationError"];
+                };
+            };
+            /** @description The TODO is missing or already archived */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        todos: components["schemas"]["Todo"][];
+                        revision: number;
+                        /** Format: date */
+                        today: string;
+                        rolloverInMs: number;
+                        /** @enum {string} */
+                        code: "TODO_NOT_FOUND";
+                    };
+                };
+            };
+            /** @description The requested change conflicts with the current list */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TodoConflict"];
                 };
             };
         };

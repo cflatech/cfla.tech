@@ -1,4 +1,6 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
+import type { TodoRepository } from './todo-repository.ts';
+import { registerTodoRoutes } from './todo-routes.ts';
 
 const statusRoute = createRoute({
   method: 'get',
@@ -25,10 +27,15 @@ const statusRoute = createRoute({
   },
 });
 
-export type AccessTokenVerifier = (token: string) => Promise<boolean>;
+export type AccessTokenVerifier = (token: string) => Promise<string | null>;
+export type PrivateEnv = { Variables: { todoOwner: string } };
 
-export function createPrivateApp(verifyAccessToken: AccessTokenVerifier) {
-  const app = new OpenAPIHono();
+export function createPrivateApp(
+  verifyAccessToken: AccessTokenVerifier,
+  todoRepository: TodoRepository,
+  clock = () => new Date(),
+) {
+  const app = new OpenAPIHono<PrivateEnv>();
 
   app.openAPIRegistry.registerComponent('securitySchemes', 'cloudflareAccess', {
     type: 'apiKey',
@@ -44,15 +51,18 @@ export function createPrivateApp(verifyAccessToken: AccessTokenVerifier) {
 
   app.use('*', async (c, next) => {
     const assertion = c.req.header('Cf-Access-Jwt-Assertion');
+    const owner = assertion ? await verifyAccessToken(assertion) : null;
 
-    if (!assertion || !await verifyAccessToken(assertion)) {
+    if (!owner) {
       return c.json({ code: 'UNAUTHENTICATED' }, 401);
     }
 
+    c.set('todoOwner', owner);
     await next();
   });
 
   app.openapi(statusRoute, (c) => c.json({ checkedAt: new Date().toISOString() }, 200));
+  registerTodoRoutes(app, todoRepository, clock);
 
   return app;
 }

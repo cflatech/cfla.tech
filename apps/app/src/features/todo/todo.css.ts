@@ -22,7 +22,6 @@ globalStyle(`.${pageHeading} h1`, {
 	lineHeight: 1.2,
 	marginBottom: "0.375rem",
 });
-globalStyle(`.${pageHeading} p`, { color: muted, fontSize: "0.875rem" });
 
 export const columns = style({
 	display: "grid",

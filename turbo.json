@@ -9,7 +9,7 @@
     "dev": {
       "cache": false,
       "persistent": true,
-      "passThroughEnv": ["ACCESS_TEAM_DOMAIN", "ACCESS_AUDIENCE", "PRIVATE_API_URL"]
+      "passThroughEnv": ["ACCESS_TEAM_DOMAIN", "ACCESS_AUDIENCE", "PRIVATE_API_URL", "TODO_DB_PATH"]
     },
     "lint": {
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/eslint.config.mjs"]

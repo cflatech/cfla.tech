@@ -16,9 +16,10 @@ export function createAccessTokenVerifier(
         requiredClaims: ['exp', 'sub', 'type'],
       });
 
-      return payload.type === 'app' && typeof payload.sub === 'string' && payload.sub.length > 0;
+      if (payload.type !== 'app' || typeof payload.sub !== 'string' || !payload.sub) return null;
+      return JSON.stringify([issuer, payload.sub]);
     } catch {
-      return false;
+      return null;
     }
   };
 }

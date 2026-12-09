@@ -3,9 +3,12 @@ import { createPrivateApp } from './private.ts';
 import { createPublicApp } from './public.ts';
 
 const directory = new URL('../openapi/', import.meta.url);
+function unavailable(): never {
+  throw new Error('OpenAPI generation does not access TODO data');
+}
 const documents = [
   ['public', createPublicApp()],
-  ['private', createPrivateApp(() => Promise.resolve(false))],
+  ['private', createPrivateApp(() => Promise.resolve(null), { read: unavailable, write: unavailable })],
 ] as const;
 
 await mkdir(directory, { recursive: true });

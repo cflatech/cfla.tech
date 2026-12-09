@@ -8,6 +8,7 @@
 | `https://app.cfla.tech` | `apps/app/`（TanStack Start） | `app`（Node.js、Cloudflare Access / Tunnel 経由） |
 | `https://www.cfla.tech/api/v1/public/site` | `apps/api/`（Hono、公開用） | `api-public`（`proxy` 経由） |
 | `http://api-private:8788/api/v1/status`（Compose 内部） | `apps/api/`（Hono、非公開用） | `api-private`（`app` のサーバーから接続） |
+| `http://api-private:8788/api/v1/todos`（Compose 内部） | Cloudflare Access ユーザーごとの TODO | `api-private`（`app` の `/todo` から接続） |
 
 pnpm workspace で依存関係と lockfile を管理し、Turborepo でアプリと API のタスクを実行します。
 `front` と `app` は `packages/api-client/` の公開用・非公開用クライアントをそれぞれ使います。
@@ -36,7 +37,7 @@ pnpm dev
 front の既定ポートが使用中の場合は、起動ログに表示されたポートを使います。
 ページはそれぞれ `apps/front/src/pages/` と `apps/app/src/routes/` に配置します。
 Hono は公開 API を `127.0.0.1:8787`、非公開 API を `127.0.0.1:8788` で起動します。開発中の Astro は `/api/v1/public/site` を公開 API へ転送します。
-`app` の `/status` は非公開 API から確認時刻を取得します。ローカルでも非公開 API は有効な Access JWT を要求し、通常のローカルアクセスでは `/status` に認証案内を表示します。`app` の `/healthz` は Docker のヘルスチェック用です。
+開発中は `http://localhost:3000` から開発用アカウントで `/status` や `/todo` を確認できます。アプリの開発サーバーはローカルの非公開 API から開発用 JWT を受け取り、通常の画面と同じ経路で API に接続します。本番では Cloudflare Access を使います。`app` の `/healthz` は Docker のヘルスチェック用です。
 
 ```sh
 pnpm --filter @cfla/front dev
@@ -61,6 +62,12 @@ pnpm generate:api
 pnpm --filter @cfla/api test
 ```
 
+### TODO の保存先
+
+`/todo` の取得・更新は非公開 API が行います。SQLite ファイルはローカルでは `apps/api/.data/todos.sqlite`、Compose では `todo_data` ボリューム内の `/var/lib/cfla/todos.sqlite` に保存されます。`TODO_DB_PATH` でファイルの場所を指定できます。
+
+タスクの追加・完了・アーカイブ日時は UTC で記録します。「今日」の判定は日本時間です。保存先を変更するときは `TodoRepository` を実装し、`apps/api/src/private-server.ts` と `apps/api/src/dev.ts` で注入する実装を差し替えます。
+
 ### VPN 経由の開発
 
 開発端末を VPN に接続してから、次を実行します。
@@ -71,6 +78,7 @@ pnpm dev:vpn
 
 `pnpm dev:vpn` は開発端末に割り当てられた `10.13.13.0/24` 内の IPv4 アドレスを探し、その IP だけで待ち受けます。
 VPN に接続した別端末から、起動ログに表示されたポートで開きます。既定では front が `4321`、app が `3000` です。
+VPN アドレスから app を開くと、ローカル開発と同じ開発用アカウントでページを確認できます。接続元も `10.13.13.0/24` 内の場合に開発用認証が適用されます。
 該当する IP が複数ある場合は、`pnpm dev -- --host 10.13.13.12` のように実際の VPN IP を指定します。
 VPN 外からもこの IP に到達できる構成では、受信元を VPN の範囲に絞るためにホスト側のファイアウォールや VPN のアクセス制御を使ってください。
 
@@ -149,6 +157,8 @@ docker compose up -d lego cloudflared
 
 ```sh
 docker compose up -d --build app
+# TODO の API と画面を更新する場合
+docker compose up -d --build api-private app
 # front を変更した場合
 docker compose up -d --build front
 ```
