@@ -18,9 +18,10 @@ export const headerOutside = style({
 });
 
 export const logo = style({
-    fontWeight: "bold",
-    fontSize: "1.5rem"
-})
+    width: "9rem",
+    maxWidth: "100%",
+    height: "auto",
+});
 
 export const header = style({
     alignItems: "center",

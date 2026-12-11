@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import logoUrl from "./cflatech.svg";
 import { header, headerList, headerListItem, headerListItemLink, headerOutside, logo } from "./header.css";
 
 const links = [
@@ -11,7 +12,7 @@ export function Header() {
     return (
         <header className={headerOutside}>
             <div className={header}>
-                <div className={logo}>CFLA.TECH</div>
+                <img className={logo} src={logoUrl} alt="CFLA.TECH" width={144} height={18} />
                 <nav>
                     <ul className={headerList}>
                         {links.map(({ link, title }) => (
