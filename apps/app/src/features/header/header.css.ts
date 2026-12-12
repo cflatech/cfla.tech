@@ -50,6 +50,6 @@ export const headerListItem = style({
 
 export const headerListItemLink = style({
     textDecoration: "none",
-    color: "black",
+    color: vars.color.text,
     fontWeight: "bold"
 })

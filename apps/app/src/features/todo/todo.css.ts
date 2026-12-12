@@ -1,14 +1,11 @@
 import { globalStyle, style } from "@vanilla-extract/css";
 import { vars } from "../../styles/theme.css";
 
-const ink = "#142638";
-const muted = "#486072";
-const border = "#cfdae4";
-const primary = "#234964";
+const { color } = vars;
 
 export const page = style({
 	fontFamily: "system-ui, sans-serif",
-	color: ink,
+	color: color.text,
 	lineHeight: 1.55,
 	paddingBlock: "1rem 3rem",
 	width: "100%",
@@ -36,16 +33,13 @@ export const columns = style({
 
 export const panel = style({
 	minWidth: 0,
-	background: "#f4f7fb",
-	border: `1px solid ${border}`,
+	background: color.mutedSurface,
+	border: `1px solid ${color.border}`,
 	borderRadius: "0.875rem",
 	padding: "1rem",
 });
 
-export const todayPanel = style([
-	panel,
-	{ background: "#eef8f6", borderColor: "#b8d9d2" },
-]);
+export const todayPanel = style([panel, { background: color.accentSurface }]);
 
 export const panelHeading = style({
 	display: "flex",
@@ -56,7 +50,10 @@ export const panelHeading = style({
 	marginBottom: "0.875rem",
 });
 globalStyle(`.${panelHeading} h2`, { fontSize: "1.125rem" });
-globalStyle(`.${panelHeading} span`, { color: muted, fontSize: "0.875rem" });
+globalStyle(`.${panelHeading} span`, {
+	color: color.mutedText,
+	fontSize: "0.875rem",
+});
 
 export const form = style({
 	display: "grid",
@@ -74,15 +71,15 @@ export const formControls = style({
 
 export const input = style({
 	minWidth: 0,
-	border: "1px solid #8095a8",
+	border: `1px solid ${color.base}`,
 	borderRadius: "0.5rem",
-	background: "white",
-	color: ink,
+	background: color.surface,
+	color: color.text,
 	font: "inherit",
 	fontSize: "1rem",
 	fontWeight: 400,
 	padding: "0.5rem 0.75rem",
-	":focus-visible": { outline: `2px solid ${primary}`, outlineOffset: 2 },
+	":focus-visible": { outline: `2px solid ${color.primary}`, outlineOffset: 2 },
 });
 
 const button = style({
@@ -91,17 +88,18 @@ const button = style({
 	border: "1px solid transparent",
 	borderRadius: "0.5rem",
 	cursor: "pointer",
-	":focus-visible": { outline: `2px solid ${primary}`, outlineOffset: 2 },
+	":focus-visible": { outline: `2px solid ${color.primary}`, outlineOffset: 2 },
 	":disabled": { cursor: "default", opacity: 0.45 },
 });
 
 export const addButton = style([
 	button,
 	{
-		background: primary,
-		color: "white",
+		background: color.accentSurface,
+		color: color.primary,
 		padding: "0.5rem 0.875rem",
-		selectors: { "&:hover:enabled": { background: ink } },
+		borderColor: color.accent,
+		selectors: { "&:hover:enabled": { borderColor: color.primary } },
 	},
 ]);
 
@@ -110,9 +108,9 @@ export const list = style({ display: "grid", gap: "0.5rem" });
 export const row = style({
 	display: "grid",
 	gap: "0.375rem",
-	border: `1px solid ${border}`,
+	border: `1px solid ${color.border}`,
 	borderRadius: "0.625rem",
-	background: "white",
+	background: color.surface,
 	padding: "0.75rem",
 });
 
@@ -128,16 +126,19 @@ export const checkbox = style({
 	width: "1.125rem",
 	height: "1.125rem",
 	margin: "0.2rem 0 0",
-	accentColor: primary,
+	accentColor: color.primary,
 	cursor: "inherit",
-	":focus-visible": { outline: `2px solid ${primary}`, outlineOffset: 2 },
+	":focus-visible": { outline: `2px solid ${color.primary}`, outlineOffset: 2 },
 });
 
 export const taskTitle = style({
 	fontWeight: 650,
 	overflowWrap: "anywhere",
 	selectors: {
-		"input:checked + &": { color: muted, textDecoration: "line-through" },
+		"input:checked + &": {
+			color: color.mutedText,
+			textDecoration: "line-through",
+		},
 	},
 });
 
@@ -146,7 +147,7 @@ export const dates = style({
 	flexWrap: "wrap",
 	gap: "0.125rem 0.875rem",
 	margin: 0,
-	color: muted,
+	color: color.mutedText,
 	fontSize: "0.75rem",
 	fontVariantNumeric: "tabular-nums",
 });
@@ -172,50 +173,50 @@ export const actionButton = style([
 		minHeight: "2rem",
 		padding: "0.25rem 0.5rem",
 		fontSize: "0.8125rem",
-		color: primary,
-		background: "white",
-		borderColor: border,
-		selectors: { "&:hover:enabled": { borderColor: primary } },
+		color: color.primary,
+		background: color.surface,
+		borderColor: color.border,
+		selectors: { "&:hover:enabled": { borderColor: color.primary } },
 	},
 ]);
 
 export const selectButton = style([
 	actionButton,
-	{ background: "#e9f0fc", borderColor: vars.color.main },
+	{ background: color.accentSurface, borderColor: color.accent },
 ]);
 
 export const empty = style({
-	border: `1px dashed ${border}`,
+	border: `1px dashed ${color.border}`,
 	borderRadius: "0.625rem",
 	padding: "0.875rem",
-	color: muted,
+	color: color.mutedText,
 	fontSize: "0.875rem",
 });
 
 export const archive = style([
 	panel,
-	{ marginTop: "1rem", background: "white" },
+	{ marginTop: "1rem", background: color.surface },
 ]);
 
 export const archiveHeading = style({
 	fontWeight: 700,
 	cursor: "pointer",
-	":focus-visible": { outline: `2px solid ${primary}`, outlineOffset: 3 },
+	":focus-visible": { outline: `2px solid ${color.primary}`, outlineOffset: 3 },
 	selectors: {
 		"details[open] > &": { marginBottom: "0.875rem" },
 	},
 });
 globalStyle(`.${archiveHeading} span`, {
 	marginInlineStart: "0.5rem",
-	color: muted,
+	color: color.mutedText,
 	fontSize: "0.875rem",
 });
 
 export const error = style({
 	marginBottom: "1rem",
-	border: "1px solid #e7b2a9",
+	border: `1px solid ${color.border}`,
 	borderRadius: "0.5rem",
 	padding: "0.625rem 0.875rem",
-	background: "#fff3f1",
-	color: "#852820",
+	background: color.error.background,
+	color: color.error.text,
 });
