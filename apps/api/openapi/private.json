@@ -42,11 +42,14 @@
       "TodoList": {
         "type": "object",
         "properties": {
-          "todos": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Todo"
-            }
+          "backlog": {
+            "$ref": "#/components/schemas/TodoPage"
+          },
+          "selected": {
+            "$ref": "#/components/schemas/TodoPage"
+          },
+          "archive": {
+            "$ref": "#/components/schemas/TodoPage"
           },
           "revision": {
             "type": "integer",
@@ -62,10 +65,41 @@
           }
         },
         "required": [
-          "todos",
+          "backlog",
+          "selected",
+          "archive",
           "revision",
           "today",
           "rolloverInMs"
+        ]
+      },
+      "TodoPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Todo"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+          },
+          "pageSize": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "total"
         ]
       },
       "Todo": {
@@ -116,11 +150,14 @@
       "TodoConflict": {
         "type": "object",
         "properties": {
-          "todos": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Todo"
-            }
+          "backlog": {
+            "$ref": "#/components/schemas/TodoPage"
+          },
+          "selected": {
+            "$ref": "#/components/schemas/TodoPage"
+          },
+          "archive": {
+            "$ref": "#/components/schemas/TodoPage"
           },
           "revision": {
             "type": "integer",
@@ -142,7 +179,9 @@
           }
         },
         "required": [
-          "todos",
+          "backlog",
+          "selected",
+          "archive",
           "revision",
           "today",
           "rolloverInMs",
@@ -158,7 +197,9 @@
           },
           "title": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "maxLength": 256,
+            "pattern": "^[^\\u0000]*$"
           }
         },
         "required": [
@@ -341,6 +382,35 @@
           }
         ],
         "operationId": "listTodos",
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0
+            },
+            "required": false,
+            "name": "backlog",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0
+            },
+            "required": false,
+            "name": "selected",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0
+            },
+            "required": false,
+            "name": "archive",
+            "in": "query"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Ordered TODOs for the signed-in account",
@@ -351,6 +421,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Invalid TODO request"
           },
           "401": {
             "description": "Missing or invalid Cloudflare Access assertion",
@@ -371,6 +444,35 @@
           }
         ],
         "operationId": "createTodo",
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0
+            },
+            "required": false,
+            "name": "backlog",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0
+            },
+            "required": false,
+            "name": "selected",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0
+            },
+            "required": false,
+            "name": "archive",
+            "in": "query"
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -424,6 +526,35 @@
           }
         ],
         "operationId": "updateTodo",
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0
+            },
+            "required": false,
+            "name": "backlog",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0
+            },
+            "required": false,
+            "name": "selected",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0
+            },
+            "required": false,
+            "name": "archive",
+            "in": "query"
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -465,11 +596,14 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "todos": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/Todo"
-                      }
+                    "backlog": {
+                      "$ref": "#/components/schemas/TodoPage"
+                    },
+                    "selected": {
+                      "$ref": "#/components/schemas/TodoPage"
+                    },
+                    "archive": {
+                      "$ref": "#/components/schemas/TodoPage"
                     },
                     "revision": {
                       "type": "integer",
@@ -491,7 +625,9 @@
                     }
                   },
                   "required": [
-                    "todos",
+                    "backlog",
+                    "selected",
+                    "archive",
                     "revision",
                     "today",
                     "rolloverInMs",

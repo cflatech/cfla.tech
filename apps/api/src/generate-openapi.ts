@@ -8,7 +8,9 @@ function unavailable(): never {
 }
 const documents = [
   ['public', createPublicApp()],
-  ['private', createPrivateApp(() => Promise.resolve(null), { read: unavailable, write: unavailable })],
+  ['private', createPrivateApp(() => Promise.resolve(null), {
+    read: unavailable, readPages: unavailable, write: unavailable,
+  })],
 ] as const;
 
 await mkdir(directory, { recursive: true });

@@ -1,7 +1,10 @@
 import type { components } from "@cfla/api-client/private";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { TodoResult } from "./todo.server";
-import { readTodos } from "./todo-functions";
+import { readTodos, type TodoPages } from "./todo-functions";
+
+type RequestTodos = (pages: TodoPages) => Promise<TodoResult>;
+const readError = "やることを読み込めませんでした。";
 
 export function useTodos() {
 	const [list, setList] = useState<components["schemas"]["TodoList"] | null>(
@@ -10,16 +13,25 @@ export function useTodos() {
 	const [error, setError] = useState("");
 	const [pending, setPending] = useState(false);
 	const inFlight = useRef(false);
+	const pages = useRef<TodoPages>({});
 
 	const run = useCallback(
-		async (request: () => Promise<TodoResult>, failureMessage: string) => {
+		async (request: RequestTodos, failureMessage: string) => {
 			if (inFlight.current) return false;
 			inFlight.current = true;
 			setPending(true);
 
 			try {
-				const result = await request();
-				if ("list" in result) setList(result.list);
+				const result = await request(pages.current);
+				if ("list" in result) {
+					const { backlog, selected, archive } = result.list;
+					pages.current = {
+						backlog: backlog.page,
+						selected: selected.page,
+						archive: archive.page,
+					};
+					setList(result.list);
+				}
 
 				switch (result.state) {
 					case "ok":
@@ -31,6 +43,7 @@ export function useTodos() {
 						);
 						break;
 					case "unauthenticated":
+						pages.current = {};
 						setList(null);
 						setError(
 							"TODOを利用するにはCloudflare Accessでログインしてください。",
@@ -55,7 +68,7 @@ export function useTodos() {
 	);
 
 	const refresh = useCallback(
-		() => run(readTodos, "やることを読み込めませんでした。"),
+		() => run((pages) => readTodos({ data: pages }), readError),
 		[run],
 	);
 
@@ -90,7 +103,12 @@ export function useTodos() {
 		error,
 		pending,
 		refresh,
-		save: (request: () => Promise<TodoResult>) =>
+		changePage: (group: keyof TodoPages, page: number) =>
+			run(
+				(pages) => readTodos({ data: { ...pages, [group]: page } }),
+				readError,
+			),
+		save: (request: RequestTodos) =>
 			run(request, "変更を保存できませんでした。"),
 	};
 }

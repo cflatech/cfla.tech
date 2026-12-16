@@ -49,11 +49,19 @@ export interface components {
             code: "UNAUTHENTICATED";
         };
         TodoList: {
-            todos: components["schemas"]["Todo"][];
+            backlog: components["schemas"]["TodoPage"];
+            selected: components["schemas"]["TodoPage"];
+            archive: components["schemas"]["TodoPage"];
             revision: number;
             /** Format: date */
             today: string;
             rolloverInMs: number;
+        };
+        TodoPage: {
+            items: components["schemas"]["Todo"][];
+            page: number;
+            pageSize: number;
+            total: number;
         };
         Todo: {
             id: string;
@@ -68,7 +76,9 @@ export interface components {
             todayOn: string | null;
         };
         TodoConflict: {
-            todos: components["schemas"]["Todo"][];
+            backlog: components["schemas"]["TodoPage"];
+            selected: components["schemas"]["TodoPage"];
+            archive: components["schemas"]["TodoPage"];
             revision: number;
             /** Format: date */
             today: string;
@@ -149,7 +159,11 @@ export interface operations {
     };
     listTodos: {
         parameters: {
-            query?: never;
+            query?: {
+                backlog?: number;
+                selected?: number;
+                archive?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -165,6 +179,13 @@ export interface operations {
                     "application/json": components["schemas"]["TodoList"];
                 };
             };
+            /** @description Invalid TODO request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Missing or invalid Cloudflare Access assertion */
             401: {
                 headers: {
@@ -178,7 +199,11 @@ export interface operations {
     };
     createTodo: {
         parameters: {
-            query?: never;
+            query?: {
+                backlog?: number;
+                selected?: number;
+                archive?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -227,7 +252,11 @@ export interface operations {
     };
     updateTodo: {
         parameters: {
-            query?: never;
+            query?: {
+                backlog?: number;
+                selected?: number;
+                archive?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -270,7 +299,9 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        todos: components["schemas"]["Todo"][];
+                        backlog: components["schemas"]["TodoPage"];
+                        selected: components["schemas"]["TodoPage"];
+                        archive: components["schemas"]["TodoPage"];
                         revision: number;
                         /** Format: date */
                         today: string;

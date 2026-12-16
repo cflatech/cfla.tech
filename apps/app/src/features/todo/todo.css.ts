@@ -24,14 +24,17 @@ export const columns = style({
 	display: "grid",
 	gap: "1rem",
 	alignItems: "start",
+	gridTemplateAreas: '"today" "backlog"',
+	readingFlow: "grid-rows",
 	"@media": {
 		"screen and (min-width: 48rem)": {
 			gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+			gridTemplateAreas: '"backlog today"',
 		},
 	},
 });
 
-export const panel = style({
+const panel = style({
 	minWidth: 0,
 	background: color.mutedSurface,
 	border: `1px solid ${color.border}`,
@@ -39,7 +42,12 @@ export const panel = style({
 	padding: "1rem",
 });
 
-export const todayPanel = style([panel, { background: color.accentSurface }]);
+export const backlogPanel = style([panel, { gridArea: "backlog" }]);
+
+export const todayPanel = style([
+	panel,
+	{ gridArea: "today", background: color.accentSurface },
+]);
 
 export const panelHeading = style({
 	display: "flex",
@@ -114,6 +122,13 @@ export const row = style({
 	padding: "0.75rem",
 });
 
+export const rowHeader = style({
+	display: "grid",
+	gridTemplateColumns: "minmax(0, 1fr) auto",
+	alignItems: "start",
+	gap: "0.75rem",
+});
+
 export const taskLabel = style({
 	display: "flex",
 	alignItems: "start",
@@ -142,19 +157,85 @@ export const taskTitle = style({
 	},
 });
 
-export const dates = style({
+export const archiveButton = style([
+	button,
+	{
+		display: "grid",
+		placeItems: "center",
+		boxSizing: "border-box",
+		width: "2rem",
+		height: "2rem",
+		padding: 0,
+		color: color.mutedText,
+		background: "transparent",
+		borderColor: color.border,
+		selectors: {
+			"&:hover:enabled": {
+				color: color.text,
+				background: color.mutedSurface,
+			},
+		},
+	},
+]);
+
+export const trashIcon = style({
+	display: "block",
+	position: "relative",
+	boxSizing: "border-box",
+	width: "0.75rem",
+	height: "0.75rem",
+	marginBlockStart: "0.25rem",
+	border: "1.5px solid currentColor",
+	borderTop: 0,
+	borderRadius: "0 0 0.125rem 0.125rem",
+	"::before": {
+		content: '""',
+		position: "absolute",
+		insetInline: "-0.1875rem",
+		top: "-0.125rem",
+		borderTop: "1.5px solid currentColor",
+	},
+	"::after": {
+		content: '""',
+		position: "absolute",
+		boxSizing: "border-box",
+		left: "50%",
+		top: "-0.3125rem",
+		width: "0.375rem",
+		height: "0.1875rem",
+		transform: "translateX(-50%)",
+		border: "1.5px solid currentColor",
+		borderBottom: 0,
+		borderRadius: "0.125rem 0.125rem 0 0",
+	},
+});
+
+export const rowFooter = style({
 	display: "flex",
 	flexWrap: "wrap",
+	alignItems: "flex-end",
+	gap: "0.375rem 0.5rem",
+});
+
+export const dates = style({
+	display: "flex",
+	flex: "1 1 min-content",
+	flexWrap: "wrap",
+	justifyContent: "flex-end",
 	gap: "0.125rem 0.875rem",
 	margin: 0,
 	color: color.mutedText,
 	fontSize: "0.75rem",
+	lineHeight: 1.25,
 	fontVariantNumeric: "tabular-nums",
+	selectors: {
+		[`.${rowFooter} > &`]: { justifyContent: "flex-start" },
+	},
 });
 globalStyle(`.${dates} div`, {
 	display: "flex",
-	flexWrap: "wrap",
-	gap: "0 0.375rem",
+	gap: "0.375rem",
+	whiteSpace: "nowrap",
 });
 globalStyle(`.${dates} dt`, { fontWeight: 600 });
 globalStyle(`.${dates} dd`, { margin: 0 });
@@ -162,8 +243,27 @@ globalStyle(`.${dates} dd`, { margin: 0 });
 export const actions = style({
 	display: "flex",
 	flexWrap: "wrap",
+	justifyContent: "flex-end",
+	marginInlineStart: "auto",
 	gap: "0.375rem",
-	marginTop: "0.25rem",
+});
+globalStyle(`.${actions} > button`, {
+	"@media": {
+		"(pointer: coarse), (max-width: 47.99rem)": {
+			minWidth: "2.75rem",
+			minHeight: "2.75rem",
+		},
+	},
+});
+
+export const pager = style({
+	display: "flex",
+	flexWrap: "wrap",
+	alignItems: "center",
+	gap: "0.5rem",
+	marginTop: "0.75rem",
+	color: color.mutedText,
+	fontSize: "0.875rem",
 });
 
 export const actionButton = style([

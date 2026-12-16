@@ -1,6 +1,6 @@
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import type { PrivateEnv } from './private.ts';
-import type { StoredTodo, TodoRepository, TodoSnapshot } from './todo-repository.ts';
+import type { StoredTodo, TodoPages, TodoRepository } from './todo-repository.ts';
 
 const todoId = z.string().regex(/^[a-f0-9]{32}$/);
 const todoSchema = z.object({
@@ -12,16 +12,30 @@ const todoSchema = z.object({
   todayOn: z.iso.date().nullable(),
 }).openapi('Todo');
 
+const pageSchema = z.object({
+  items: z.array(todoSchema),
+  page: z.number().int().positive(),
+  pageSize: z.number().int().positive(),
+  total: z.number().int().nonnegative(),
+}).openapi('TodoPage');
+
 const listSchema = z.object({
-  todos: z.array(todoSchema),
+  backlog: pageSchema,
+  selected: pageSchema,
+  archive: pageSchema,
   revision: z.number().int().nonnegative(),
   today: z.iso.date(),
   rolloverInMs: z.number().int().positive(),
 });
 
+const pageNumber = z.coerce.number().int().positive().optional();
+const pageQuery = z.object({ backlog: pageNumber, selected: pageNumber, archive: pageNumber });
+
 const createSchema = z.strictObject({
   id: todoId,
-  title: z.string().trim().min(1),
+  title: z.string().trim().min(1).max(256)
+    .refine((title) => !title.includes('\0'), 'A TODO title cannot contain NUL characters')
+    .openapi({ pattern: '^[^\\u0000]*$' }),
 }).openapi('CreateTodo');
 
 const updateFields = {
@@ -53,16 +67,17 @@ const invalid = { description: 'Invalid TODO request' };
 
 const listRoute = createRoute({
   method: 'get', path: todoPath, security, operationId: 'listTodos',
-  responses: { 200: listResponse, 401: unauthorized },
+  request: { query: pageQuery },
+  responses: { 200: listResponse, 400: invalid, 401: unauthorized },
 });
 const createTodoRoute = createRoute({
   method: 'post', path: todoPath, security, operationId: 'createTodo',
-  request: { body: { required: true, content: { 'application/json': { schema: createSchema } } } },
+  request: { query: pageQuery, body: { required: true, content: { 'application/json': { schema: createSchema } } } },
   responses: { 200: listResponse, 400: invalid, 401: unauthorized, 409: conflict },
 });
 const updateTodoRoute = createRoute({
   method: 'patch', path: todoPath, security, operationId: 'updateTodo',
-  request: { body: { required: true, content: { 'application/json': { schema: updateSchema } } } },
+  request: { query: pageQuery, body: { required: true, content: { 'application/json': { schema: updateSchema } } } },
   responses: {
     200: listResponse,
     400: invalid,
@@ -78,17 +93,6 @@ const updateTodoRoute = createRoute({
 const tokyoDate = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit',
 });
-
-function listForResponse(snapshot: TodoSnapshot, now: Date): z.infer<typeof listSchema> {
-  const today = tokyoDate.format(now);
-  return {
-    todos: snapshot.items.map(({ todo }) => todo),
-    revision: snapshot.revision,
-    today,
-    // 15:00 UTC is the next midnight in Tokyo.
-    rolloverInMs: Date.parse(`${today}T15:00:00.000Z`) - now.getTime(),
-  };
-}
 
 function nextPosition(items: StoredTodo[]) {
   return (items.at(-1)?.position ?? 0) + 1;
@@ -120,18 +124,28 @@ function updatedItems(
 }
 
 export function registerTodoRoutes(app: OpenAPIHono<PrivateEnv>, repository: TodoRepository, clock: () => Date) {
-  const currentList = async (owner: string) => listForResponse(await repository.read(owner), clock());
+  const currentList = async (owner: string, pages: TodoPages): Promise<z.infer<typeof listSchema>> => {
+    const now = clock();
+    const today = tokyoDate.format(now);
+    return {
+      ...await repository.readPages(owner, today, pages),
+      today,
+      // 15:00 UTC is the next midnight in Tokyo.
+      rolloverInMs: Date.parse(`${today}T15:00:00.000Z`) - now.getTime(),
+    };
+  };
   const conflictFor = (list: z.infer<typeof listSchema>) => ({ ...list, code: 'TODO_CONFLICT' as const });
 
-  app.openapi(listRoute, async (c) => c.json(await currentList(c.get('todoOwner')), 200));
+  app.openapi(listRoute, async (c) => c.json(await currentList(c.get('todoOwner'), c.req.valid('query')), 200));
 
   app.openapi(createTodoRoute, async (c) => {
     const owner = c.get('todoOwner');
+    const pages = c.req.valid('query');
     const { id, title } = c.req.valid('json');
-    const snapshot = await repository.read(owner);
+    const snapshot = await repository.read(owner, id);
     const existing = snapshot.items.find(({ todo }) => todo.id === id);
     if (existing) {
-      const list = listForResponse(snapshot, clock());
+      const list = await currentList(owner, pages);
       return existing.todo.title === title ? c.json(list, 200) : c.json(conflictFor(list), 409);
     }
 
@@ -139,31 +153,33 @@ export function registerTodoRoutes(app: OpenAPIHono<PrivateEnv>, repository: Tod
       position: nextPosition(snapshot.items),
       todo: { id, title, createdAt: clock().toISOString(), completedAt: null, archivedAt: null, todayOn: null },
     }]);
-    const list = await currentList(owner);
-    if (saved || list.todos.some((todo) => todo.id === id && todo.title === title)) return c.json(list, 200);
+    const confirmed = saved || (await repository.read(owner, id)).items.some(({ todo }) => todo.id === id && todo.title === title);
+    const list = await currentList(owner, pages);
+    if (confirmed) return c.json(list, 200);
     return c.json(conflictFor(list), 409);
   });
 
   app.openapi(updateTodoRoute, async (c) => {
     const owner = c.get('todoOwner');
+    const pages = c.req.valid('query');
     const update = c.req.valid('json');
-    const snapshot = await repository.read(owner);
+    const snapshot = await repository.read(owner, update.id);
     const item = snapshot.items.find(({ todo }) => todo.id === update.id);
-    const now = clock();
-    const list = listForResponse(snapshot, now);
     if (!item || (item.todo.archivedAt && update.action !== 'archive')) {
-      return c.json({ ...list, code: 'TODO_NOT_FOUND' }, 404);
+      return c.json({ ...await currentList(owner, pages), code: 'TODO_NOT_FOUND' }, 404);
     }
-    if (item.todo.archivedAt) return c.json(list, 200);
-    if (update.revision !== snapshot.revision || ('day' in update && update.day !== list.today)) {
-      return c.json(conflictFor(list), 409);
+    if (item.todo.archivedAt) return c.json(await currentList(owner, pages), 200);
+    const now = clock();
+    const today = tokyoDate.format(now);
+    if (update.revision !== snapshot.revision || ('day' in update && update.day !== today)) {
+      return c.json(conflictFor(await currentList(owner, pages)), 409);
     }
 
-    const changes = updatedItems(snapshot.items, item, update, now, list.today);
-    if (changes.length === 0) return c.json(list, 200);
+    const changes = updatedItems(snapshot.items, item, update, now, today);
+    if (changes.length === 0) return c.json(await currentList(owner, pages), 200);
 
     const saved = await repository.write(owner, snapshot.revision, changes);
-    const updated = await currentList(owner);
+    const updated = await currentList(owner, pages);
     return saved ? c.json(updated, 200) : c.json(conflictFor(updated), 409);
   });
 }

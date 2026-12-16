@@ -62,19 +62,24 @@ test('TODO API scopes reads and writes to the verified Access identity', async (
   assert.equal(added.status, 200);
   assert.equal(added.headers.get('Cache-Control'), 'no-store');
   const firstList = await added.json();
-  assert.equal(firstList.todos[0].title, '所有者のタスク');
+  assert.equal(firstList.backlog.items[0].title, '所有者のタスク');
 
   const secondList = await (await request(second, 'GET')).json();
-  assert.deepEqual(secondList.todos, []);
+  assert.deepEqual(secondList.backlog.items, []);
   assert.equal(secondList.revision, 0);
   const crossAccount = await request(second, 'PATCH', { id, action: 'archive', revision: 0 });
   assert.equal(crossAccount.status, 404);
-  assert.deepEqual((await crossAccount.json()).todos, []);
+  assert.deepEqual((await crossAccount.json()).backlog.items, []);
   assert.equal((await request(second, 'POST', { id, title: '別のタスク' })).status, 200);
 
   const firstAfter = await (await request(first, 'GET')).json();
-  assert.deepEqual(firstAfter.todos, firstList.todos);
+  assert.deepEqual(firstAfter.backlog, firstList.backlog);
   assert.equal(firstAfter.revision, firstList.revision);
+
+  const archived = await request(first, 'PATCH', { id, action: 'archive', revision: firstAfter.revision });
+  assert.equal(archived.status, 200);
+  assert.equal((await archived.json()).archive.items[0].title, '所有者のタスク');
+  assert.equal((await (await request(second, 'GET')).json()).archive.total, 0);
 });
 
 test('public app serves public site data and has no private status route', async () => {

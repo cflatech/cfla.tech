@@ -35,7 +35,7 @@ export async function requestTodos(
 			(response.status === 404 || response.status === 409) &&
 			error &&
 			typeof error === "object" &&
-			"todos" in error
+			"backlog" in error
 		) {
 			return { state: "conflict", list: error };
 		}
