@@ -17,7 +17,7 @@ const errors = {
   notFound: 'タスクが見つかりません。ページを再読み込みしてください。',
 };
 
-export const Route = createFileRoute('/todo')({
+export const Route = createFileRoute('/_app/todo')({
   loader: () => getTodos(),
   headers: () => ({ 'Cache-Control': 'no-store' }),
   head: () => ({ meta: [{ title: 'ToDo | app.cfla.tech' }] }),
