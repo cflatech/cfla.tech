@@ -4,13 +4,15 @@ import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { createAccessTokenVerifier } from '../src/access.ts';
 import { createPrivateApp } from '../src/private.ts';
 import { createPublicApp } from '../src/public.ts';
+import { SqliteTodoRepository } from '../src/todo-sqlite.ts';
 
 const issuer = 'https://test.cloudflareaccess.com';
 const audience = 'test-app';
 const { privateKey, publicKey } = await generateKeyPair('RS256');
 const { privateKey: otherPrivateKey } = await generateKeyPair('RS256');
 const keys = createLocalJWKSet({ keys: [await exportJWK(publicKey)] });
-const privateApp = createPrivateApp(createAccessTokenVerifier(issuer, audience, keys));
+const repository = new SqliteTodoRepository(':memory:');
+const privateApp = createPrivateApp(createAccessTokenVerifier(issuer, audience, keys), repository);
 const statusPath = '/api/v1/status';
 const sitePath = '/api/v1/public/site';
 
@@ -38,6 +40,47 @@ function getStatus(assertion?: string) {
     headers: assertion ? { 'Cf-Access-Jwt-Assertion': assertion } : {},
   });
 }
+
+test('TODO API scopes reads and writes to the verified Access identity', async () => {
+  const path = '/api/v1/todos';
+  const first = await sign({ subject: 'todo-owner' });
+  const second = await sign({ subject: 'another-owner' });
+  const id = '0123456789abcdef0123456789abcdef';
+  const request = (assertion: string, method: string, body?: object) => privateApp.request(path, {
+    method,
+    headers: { 'Cf-Access-Jwt-Assertion': assertion, 'Content-Type': 'application/json' },
+    body: body && JSON.stringify(body),
+  });
+
+  assert.equal((await createPublicApp().request(path)).status, 404);
+  const anonymous = await privateApp.request(path);
+  assert.equal(anonymous.status, 401);
+  assert.equal(anonymous.headers.get('Cache-Control'), 'no-store');
+  assert.equal((await request(await sign({ key: otherPrivateKey }), 'POST', { id, title: '隠しタスク' })).status, 401);
+
+  const added = await request(first, 'POST', { id, title: '所有者のタスク' });
+  assert.equal(added.status, 200);
+  assert.equal(added.headers.get('Cache-Control'), 'no-store');
+  const firstList = await added.json();
+  assert.equal(firstList.backlog.items[0].title, '所有者のタスク');
+
+  const secondList = await (await request(second, 'GET')).json();
+  assert.deepEqual(secondList.backlog.items, []);
+  assert.equal(secondList.revision, 0);
+  const crossAccount = await request(second, 'PATCH', { id, action: 'archive', revision: 0 });
+  assert.equal(crossAccount.status, 404);
+  assert.deepEqual((await crossAccount.json()).backlog.items, []);
+  assert.equal((await request(second, 'POST', { id, title: '別のタスク' })).status, 200);
+
+  const firstAfter = await (await request(first, 'GET')).json();
+  assert.deepEqual(firstAfter.backlog, firstList.backlog);
+  assert.equal(firstAfter.revision, firstList.revision);
+
+  const archived = await request(first, 'PATCH', { id, action: 'archive', revision: firstAfter.revision });
+  assert.equal(archived.status, 200);
+  assert.equal((await archived.json()).archive.items[0].title, '所有者のタスク');
+  assert.equal((await (await request(second, 'GET')).json()).archive.total, 0);
+});
 
 test('public app serves public site data and has no private status route', async () => {
   const publicApp = createPublicApp();

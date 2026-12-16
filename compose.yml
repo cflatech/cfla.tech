@@ -55,6 +55,10 @@ services:
       dockerfile: ./deploy/api/Dockerfile
     restart: unless-stopped
     command: ["node", "dist/private-server.js"]
+    environment:
+      TODO_DB_PATH: /var/lib/cfla/todos.sqlite
+    volumes:
+      - todo_data:/var/lib/cfla
     env_file:
       - path: .env.access
         required: false
@@ -93,6 +97,7 @@ services:
 
 volumes:
   acme:
+  todo_data:
 
 networks:
   api_public:
