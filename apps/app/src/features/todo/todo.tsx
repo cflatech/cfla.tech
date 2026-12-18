@@ -9,6 +9,7 @@ import {
 } from "react";
 import * as styles from "./todo.css";
 import { createTodo, updateTodo } from "./todo-functions";
+import { useTodoDrag } from "./use-todo-drag";
 import { useTodos } from "./use-todos";
 
 type Todo = components["schemas"]["Todo"];
@@ -31,6 +32,7 @@ type TodoActions = {
 	selectDay: (id: string, selected: boolean) => void;
 	archive: (id: string) => void;
 	reorder: (id: string, direction: "up" | "down") => void;
+	move: (id: string, anchorId: string, placement: "before" | "after") => void;
 };
 
 type TitleEdit = {
@@ -81,9 +83,8 @@ function TodoPageContent({
 			submission.current = { id, title: trimmedTitle };
 		}
 		const body = submission.current;
-		const backlog = Math.floor(list.backlog.total / list.backlog.pageSize) + 1;
 		const result = await save((pages) =>
-			createTodo({ data: { body, pages: { ...pages, backlog } } }),
+			createTodo({ data: { body, pages: { ...pages, backlog: 1 } } }),
 		);
 		if (result === "ok") {
 			submission.current = null;
@@ -177,6 +178,23 @@ function TodoPageContent({
 							direction,
 							day: list.today,
 							revision: list.revision,
+						},
+					},
+				}),
+			),
+		move: (id, anchorId, placement) =>
+			void save((pages) =>
+				updateTodo({
+					data: {
+						pages,
+						body: {
+							action: "move",
+							id,
+							anchorId,
+							placement,
+							day: list.today,
+							revision: list.revision,
+							accountScope: list.accountScope,
 						},
 					},
 				}),
@@ -429,6 +447,8 @@ function TodoList({
 }) {
 	const { items: todos, pageSize, total } = page;
 	const firstIndex = (page.page - 1) * pageSize;
+	const { listRef, preview, start } = useTodoDrag(todos, pending, actions.move);
+	const sortable = todos.length > 1;
 	if (todos.length === 0) {
 		return (
 			<p className={styles.empty}>
@@ -440,9 +460,21 @@ function TodoList({
 	}
 
 	return (
-		<ol className={styles.list} start={firstIndex + 1}>
+		<ol ref={listRef} className={styles.list} start={firstIndex + 1}>
 			{todos.map((todo, index) => (
-				<li key={todo.id} className={styles.row}>
+				<li
+					key={todo.id}
+					className={styles.row}
+					data-dragging={preview?.source === index || undefined}
+					data-drop={
+						preview?.insertion === index
+							? "before"
+							: preview?.insertion === todos.length &&
+									index === todos.length - 1
+								? "after"
+								: undefined
+					}
+				>
 					<div className={styles.rowHeader}>
 						{editor?.id === todo.id ? (
 							editor.form
@@ -462,15 +494,6 @@ function TodoList({
 						)}
 						<div className={styles.rowHeaderActions}>
 							<button
-								className={styles.actionButton}
-								type="button"
-								aria-label={`「${todo.title}」を編集`}
-								disabled={pending || editor !== null}
-								onClick={(event) => actions.edit(todo, event.currentTarget)}
-							>
-								編集
-							</button>
-							<button
 								className={styles.archiveButton}
 								type="button"
 								aria-label={`「${todo.title}」をアーカイブ`}
@@ -480,31 +503,47 @@ function TodoList({
 							>
 								<span className={styles.trashIcon} aria-hidden="true" />
 							</button>
+							<button
+								className={styles.actionButton}
+								type="button"
+								aria-label={`「${todo.title}」を編集`}
+								disabled={pending || editor !== null}
+								onClick={(event) => actions.edit(todo, event.currentTarget)}
+							>
+								編集
+							</button>
+							<button
+								className={styles.dragHandle}
+								type="button"
+								aria-label={`「${todo.title}」を並べ替え`}
+								aria-keyshortcuts="ArrowUp ArrowDown"
+								title="ドラッグまたは上下キーで並べ替え"
+								disabled={total === 1}
+								aria-disabled={pending || undefined}
+								onPointerDown={
+									sortable ? (event) => start(event, index) : undefined
+								}
+								onContextMenu={(event) => event.preventDefault()}
+								onKeyDown={(event) => {
+									if (event.key !== "ArrowUp" && event.key !== "ArrowDown")
+										return;
+									event.preventDefault();
+									if (pending || preview || event.repeat) return;
+
+									const up = event.key === "ArrowUp";
+									const destination = firstIndex + index + (up ? -1 : 1);
+									if (destination >= 0 && destination < total) {
+										actions.reorder(todo.id, up ? "up" : "down");
+									}
+								}}
+							>
+								<span aria-hidden="true">⠿</span>
+							</button>
 						</div>
 					</div>
 					<div className={styles.rowFooter}>
 						<TodoDates todo={todo} />
 						<div className={styles.actions}>
-							<button
-								className={styles.actionButton}
-								type="button"
-								aria-label="上へ移動"
-								title="上へ移動"
-								disabled={pending || firstIndex + index === 0}
-								onClick={() => actions.reorder(todo.id, "up")}
-							>
-								↑
-							</button>
-							<button
-								className={styles.actionButton}
-								type="button"
-								aria-label="下へ移動"
-								title="下へ移動"
-								disabled={pending || firstIndex + index === total - 1}
-								onClick={() => actions.reorder(todo.id, "down")}
-							>
-								↓
-							</button>
 							<button
 								className={styles.selectButton}
 								type="button"

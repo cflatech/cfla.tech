@@ -54,8 +54,10 @@ test('TODO lifecycle survives closing and reopening the SQLite database', async 
       list = result.body;
     };
     const ids = (group: 'backlog' | 'selected') => list[group].items.map((todo: { id: string }) => todo.id);
+    assert.deepEqual(ids('backlog'), [third, second, first]);
+    assert.deepEqual((await request('POST', { id: second, title: '次のタスク' })).body, list);
     await update(second, { action: 'reorder', day: list.today, direction: 'up' });
-    assert.deepEqual(ids('backlog'), [second, first, third]);
+    assert.deepEqual(ids('backlog'), [second, third, first]);
     await update(first, { action: 'selectDay', day: list.today, selected: true });
     await update(second, { action: 'selectDay', day: list.today, selected: true });
     await update(second, { action: 'reorder', day: list.today, direction: 'up' });
@@ -189,7 +191,7 @@ test('only one concurrent reorder can use the same list revision', async (t) => 
 
   const results = await Promise.all([
     request('PATCH', { id: second, ...fields }),
-    otherRequest('PATCH', { id: third, ...fields }),
+    otherRequest('PATCH', { id: first, ...fields }),
   ]);
   assert.deepEqual(results.map(({ status }) => status).sort(), [200, 409]);
   const accepted = results.find(({ status }) => status === 200)?.body;
@@ -198,6 +200,48 @@ test('only one concurrent reorder can use the same list revision', async (t) => 
   assert.equal(rejected.code, 'TODO_CONFLICT');
   assert.deepEqual(rejected.backlog, accepted.backlog);
   assert.deepEqual((await request('GET')).body, accepted);
+});
+
+test('a drag moves across rows in one revision and preserves the other list', async (t) => {
+  const repository = new SqliteTodoRepository(':memory:');
+  t.after(() => repository.close());
+  const now = new Date('2026-12-09T00:00:00.000Z');
+  const today = '2026-12-09';
+  const request = useApi(repository, () => now);
+  const items = Array.from({ length: 7 }, (_, index): StoredTodo => ({
+    position: index + 1,
+    todo: {
+      id: String(index + 1).repeat(32), title: `Task ${index + 1}`,
+      createdAt: now.toISOString(), completedAt: null, archivedAt: null,
+      todayOn: index % 2 === 0 ? null : today,
+    },
+  }));
+  assert.equal(await repository.write('test-owner', 0, items), true);
+
+  const { body: current } = await request('GET');
+  const move = {
+    action: 'move', id: items[0].todo.id, anchorId: items[6].todo.id, placement: 'after',
+    accountScope: current.accountScope, day: today, revision: current.revision,
+  };
+  const down = await request('PATCH', move);
+  assert.equal(down.status, 200);
+  assert.equal(down.body.revision, current.revision + 1);
+  assert.deepEqual(down.body.backlog.items, [3, 5, 7, 1].map((position) => items[position - 1].todo));
+  assert.deepEqual(down.body.selected, current.selected);
+  assert.equal((await request('PATCH', move)).status, 409);
+
+  const up = await request('PATCH', {
+    ...move, revision: down.body.revision, anchorId: items[2].todo.id, placement: 'before',
+  });
+  assert.equal(up.status, 200);
+  assert.equal(up.body.revision, down.body.revision + 1);
+  assert.deepEqual(up.body.backlog, current.backlog);
+
+  const revision = up.body.revision;
+  const noop = await request('PATCH', { ...move, revision, anchorId: items[2].todo.id, placement: 'before' });
+  assert.deepEqual(noop, { status: 200, body: up.body });
+  const otherList = await request('PATCH', { ...move, revision, anchorId: items[1].todo.id });
+  assert.deepEqual(otherList, { status: 409, body: { ...up.body, code: 'TODO_CONFLICT' } });
 });
 
 test('TODO titles reject NUL and titles over 256 code units before saving', async (t) => {
@@ -284,4 +328,12 @@ test('TODO reads, updates, and conflicts return bounded pages in stable order', 
   const retryArchived = await request('POST', { id: idAt(104), title: items[103].todo.title });
   assert.equal(retryArchived.status, 200);
   assert.equal(retryArchived.body.revision, updated.body.revision);
+
+  const added = await request('POST', { id: idAt(204), title: 'New task' }, '?backlog=1&selected=2&archive=2');
+  assert.equal(added.status, 200);
+  assert.equal(added.body.backlog.page, 1);
+  assert.equal(added.body.backlog.items[0].id, idAt(204));
+  assert.deepEqual(added.body.backlog.items.slice(1), items.slice(0, 49).map(({ todo }) => todo));
+  assert.deepEqual(added.body.selected, laterPages.selected);
+  assert.deepEqual(added.body.archive, laterPages.archive);
 });

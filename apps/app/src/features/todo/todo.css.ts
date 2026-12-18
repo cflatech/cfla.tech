@@ -114,12 +114,27 @@ export const addButton = style([
 export const list = style({ display: "grid", gap: "0.5rem" });
 
 export const row = style({
+	position: "relative",
 	display: "grid",
 	gap: "0.375rem",
 	border: `1px solid ${color.border}`,
 	borderRadius: "0.625rem",
 	background: color.surface,
 	padding: "0.75rem",
+	selectors: {
+		"&[data-dragging]": { opacity: 0.5 },
+		"&[data-drop]::after": {
+			content: '""',
+			position: "absolute",
+			insetInline: 0,
+			height: "3px",
+			borderRadius: "999px",
+			background: color.primary,
+			pointerEvents: "none",
+		},
+		'&[data-drop="before"]::after': { top: "-0.375rem" },
+		'&[data-drop="after"]::after': { bottom: "-0.375rem" },
+	},
 });
 
 export const rowHeader = style({
@@ -128,6 +143,29 @@ export const rowHeader = style({
 	alignItems: "start",
 	gap: "0.75rem",
 });
+
+export const dragHandle = style([
+	button,
+	{
+		display: "grid",
+		placeItems: "center",
+		width: "2rem",
+		height: "2rem",
+		padding: 0,
+		background: "transparent",
+		color: color.mutedText,
+		fontSize: "1.25rem",
+		lineHeight: 1,
+		cursor: "grab",
+		touchAction: "none",
+		userSelect: "none",
+		selectors: {
+			"&:hover:enabled": { background: color.mutedSurface, color: color.text },
+			"&:active:enabled": { cursor: "grabbing" },
+			'&[aria-disabled="true"]': { cursor: "default", opacity: 0.45 },
+		},
+	},
+]);
 
 export const rowHeaderActions = style({
 	display: "flex",
