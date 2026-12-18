@@ -1,8 +1,10 @@
+import { createHash } from 'node:crypto';
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import type { PrivateEnv } from './private.ts';
-import type { StoredTodo, TodoPages, TodoRepository } from './todo-repository.ts';
+import type { StoredTodo, TodoChange, TodoPages, TodoRepository, TodoSnapshot } from './todo-repository.ts';
 
 const todoId = z.string().regex(/^[a-f0-9]{32}$/);
+const accountScope = z.string().regex(/^[a-f0-9]{64}$/);
 const todoSchema = z.object({
   id: todoId,
   title: z.string(),
@@ -20,6 +22,7 @@ const pageSchema = z.object({
 }).openapi('TodoPage');
 
 const listSchema = z.object({
+  accountScope,
   backlog: pageSchema,
   selected: pageSchema,
   archive: pageSchema,
@@ -31,18 +34,17 @@ const listSchema = z.object({
 const pageNumber = z.coerce.number().int().positive().optional();
 const pageQuery = z.object({ backlog: pageNumber, selected: pageNumber, archive: pageNumber });
 
-const createSchema = z.strictObject({
-  id: todoId,
-  title: z.string().trim().min(1).max(256)
-    .refine((title) => !title.includes('\0'), 'A TODO title cannot contain NUL characters')
-    .openapi({ pattern: '^[^\\u0000]*$' }),
-}).openapi('CreateTodo');
+const todoTitle = z.string().trim().min(1).max(256)
+  .refine((title) => !title.includes('\0'), 'A TODO title cannot contain NUL characters')
+  .openapi({ pattern: '^[^\\u0000]*$' });
+const createSchema = z.strictObject({ id: todoId, title: todoTitle }).openapi('CreateTodo');
 
 const updateFields = {
   id: todoId,
   revision: z.number().int().nonnegative(),
 };
 const updateSchema = z.discriminatedUnion('action', [
+  z.strictObject({ ...updateFields, action: z.literal('edit'), title: todoTitle, accountScope }),
   z.strictObject({ ...updateFields, action: z.literal('complete'), checked: z.boolean() }),
   z.strictObject({ ...updateFields, action: z.literal('selectDay'), day: z.iso.date(), selected: z.boolean() }),
   z.strictObject({ ...updateFields, action: z.literal('archive') }),
@@ -94,14 +96,32 @@ const tokyoDate = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit',
 });
 
+function scopeFor(owner: string): string {
+  return createHash('sha256').update(owner).digest('hex');
+}
+
+function titleHash(id: string, title: string): string {
+  return createHash('sha256').update(JSON.stringify([id, title])).digest('hex');
+}
+
+function matchesCreation(snapshot: TodoSnapshot, id: string, title: string): boolean {
+  return snapshot.creationTitleHash === null
+    ? snapshot.items.some(({ todo }) => todo.id === id && todo.title === title)
+    : snapshot.creationTitleHash === titleHash(id, title);
+}
+
 function nextPosition(items: StoredTodo[]) {
   return (items.at(-1)?.position ?? 0) + 1;
 }
 
 function updatedItems(
   items: StoredTodo[], item: StoredTodo, update: z.infer<typeof updateSchema>, now: Date, today: string,
-): StoredTodo[] {
+): TodoChange[] {
   switch (update.action) {
+    case 'edit':
+      return update.title === item.todo.title ? [] : [
+        { ...item, todo: { ...item.todo, title: update.title }, previousTitleHash: titleHash(item.todo.id, item.todo.title) },
+      ];
     case 'complete': {
       const completedAt = update.checked ? item.todo.completedAt ?? now.toISOString() : null;
       return completedAt === item.todo.completedAt ? [] : [{ ...item, todo: { ...item.todo, completedAt } }];
@@ -129,6 +149,7 @@ export function registerTodoRoutes(app: OpenAPIHono<PrivateEnv>, repository: Tod
     const today = tokyoDate.format(now);
     return {
       ...await repository.readPages(owner, today, pages),
+      accountScope: scopeFor(owner),
       today,
       // 15:00 UTC is the next midnight in Tokyo.
       rolloverInMs: Date.parse(`${today}T15:00:00.000Z`) - now.getTime(),
@@ -143,17 +164,16 @@ export function registerTodoRoutes(app: OpenAPIHono<PrivateEnv>, repository: Tod
     const pages = c.req.valid('query');
     const { id, title } = c.req.valid('json');
     const snapshot = await repository.read(owner, id);
-    const existing = snapshot.items.find(({ todo }) => todo.id === id);
-    if (existing) {
+    if (snapshot.items.some(({ todo }) => todo.id === id)) {
       const list = await currentList(owner, pages);
-      return existing.todo.title === title ? c.json(list, 200) : c.json(conflictFor(list), 409);
+      return matchesCreation(snapshot, id, title) ? c.json(list, 200) : c.json(conflictFor(list), 409);
     }
 
     const saved = await repository.write(owner, snapshot.revision, [{
       position: nextPosition(snapshot.items),
       todo: { id, title, createdAt: clock().toISOString(), completedAt: null, archivedAt: null, todayOn: null },
     }]);
-    const confirmed = saved || (await repository.read(owner, id)).items.some(({ todo }) => todo.id === id && todo.title === title);
+    const confirmed = saved || matchesCreation(await repository.read(owner, id), id, title);
     const list = await currentList(owner, pages);
     if (confirmed) return c.json(list, 200);
     return c.json(conflictFor(list), 409);
@@ -163,6 +183,9 @@ export function registerTodoRoutes(app: OpenAPIHono<PrivateEnv>, repository: Tod
     const owner = c.get('todoOwner');
     const pages = c.req.valid('query');
     const update = c.req.valid('json');
+    if (update.action === 'edit' && update.accountScope !== scopeFor(owner)) {
+      return c.json(conflictFor(await currentList(owner, pages)), 409);
+    }
     const snapshot = await repository.read(owner, update.id);
     const item = snapshot.items.find(({ todo }) => todo.id === update.id);
     if (!item || (item.todo.archivedAt && update.action !== 'archive')) {

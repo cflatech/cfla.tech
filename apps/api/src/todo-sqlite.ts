@@ -4,7 +4,7 @@ import process from 'node:process';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import type {
-  StoredTodo, Todo, TodoListSnapshot, TodoPage, TodoPages, TodoRepository, TodoSnapshot,
+  Todo, TodoChange, TodoListSnapshot, TodoPage, TodoPages, TodoRepository, TodoSnapshot,
 } from './todo-repository.ts';
 
 const pageSize = 50;
@@ -46,6 +46,13 @@ export class SqliteTodoRepository implements TodoRepository {
         this.db.exec(`
           CREATE INDEX IF NOT EXISTS todos_active_by_position ON todos (owner, position) WHERE archived_at IS NULL;
           CREATE INDEX IF NOT EXISTS todos_by_archive ON todos (owner, archived_at DESC, id DESC) WHERE archived_at IS NOT NULL;
+          CREATE TABLE IF NOT EXISTS todo_creation_titles (
+            owner TEXT NOT NULL,
+            id TEXT NOT NULL,
+            title_hash TEXT NOT NULL,
+            PRIMARY KEY (owner, id),
+            FOREIGN KEY (owner, id) REFERENCES todos (owner, id)
+          ) STRICT;
         `);
       });
     } catch (error) {
@@ -64,10 +71,14 @@ export class SqliteTodoRepository implements TodoRepository {
         FROM todos WHERE owner = ? AND id = ? AND archived_at IS NOT NULL
         ORDER BY position
       `).all(owner, owner, id) as (Todo & { position: number })[];
+      const creationTitle = this.db.prepare(`
+        SELECT title_hash FROM todo_creation_titles WHERE owner = ? AND id = ?
+      `).get(owner, id) as { title_hash: string } | undefined;
 
       return {
         revision: this.readRevision(owner),
         items: rows.map(({ position, ...todo }) => ({ position, todo })),
+        creationTitleHash: creationTitle?.title_hash ?? null,
       };
     });
   }
@@ -81,7 +92,7 @@ export class SqliteTodoRepository implements TodoRepository {
     }));
   }
 
-  async write(owner: string, revision: number, changes: StoredTodo[]): Promise<boolean> {
+  async write(owner: string, revision: number, changes: TodoChange[]): Promise<boolean> {
     return this.transaction('BEGIN IMMEDIATE', () => {
       if (this.readRevision(owner) !== revision) return false;
 
@@ -94,12 +105,18 @@ export class SqliteTodoRepository implements TodoRepository {
         INSERT INTO todos (owner, id, title, position, created_at, completed_at, archived_at, today_on)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (owner, id) DO UPDATE SET
+          title = CASE WHEN ? THEN excluded.title ELSE todos.title END,
           position = excluded.position, completed_at = excluded.completed_at,
           archived_at = excluded.archived_at, today_on = excluded.today_on
       `);
-      for (const { todo, position } of changes) {
+      const rememberCreationTitle = this.db.prepare(`
+        INSERT INTO todo_creation_titles (owner, id, title_hash) VALUES (?, ?, ?)
+        ON CONFLICT (owner, id) DO NOTHING
+      `);
+      for (const { todo, position, previousTitleHash } of changes) {
         save.run(owner, todo.id, todo.title, position, todo.createdAt,
-          todo.completedAt, todo.archivedAt, todo.todayOn);
+          todo.completedAt, todo.archivedAt, todo.todayOn, previousTitleHash === undefined ? 0 : 1);
+        if (previousTitleHash !== undefined) rememberCreationTitle.run(owner, todo.id, previousTitleHash);
       }
       return true;
     });

@@ -5,7 +5,7 @@ import { getPrivateApiClient } from "../../lib/private-api.server";
 type TodoList = components["schemas"]["TodoList"];
 
 export type TodoResult =
-	| { state: "ok" | "conflict"; list: TodoList }
+	| { state: "ok" | "conflict" | "notFound"; list: TodoList }
 	| { state: "unauthenticated" | "invalid" | "unavailable" };
 
 type TodoResponse = {
@@ -37,7 +37,10 @@ export async function requestTodos(
 			typeof error === "object" &&
 			"backlog" in error
 		) {
-			return { state: "conflict", list: error };
+			return {
+				state: response.status === 404 ? "notFound" : "conflict",
+				list: error,
+			};
 		}
 	} catch {
 		// Fetch and decoding errors use the same retryable state.
