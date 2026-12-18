@@ -382,6 +382,54 @@
               "direction"
             ],
             "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{32}$"
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "action": {
+                "type": "string",
+                "enum": [
+                  "move"
+                ]
+              },
+              "day": {
+                "type": "string",
+                "format": "date"
+              },
+              "accountScope": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "anchorId": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{32}$"
+              },
+              "placement": {
+                "type": "string",
+                "enum": [
+                  "before",
+                  "after"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "revision",
+              "action",
+              "day",
+              "accountScope",
+              "anchorId",
+              "placement"
+            ],
+            "additionalProperties": false
           }
         ]
       }

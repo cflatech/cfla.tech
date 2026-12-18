@@ -127,6 +127,17 @@ export interface components {
             day: string;
             /** @enum {string} */
             direction: "up" | "down";
+        } | {
+            id: string;
+            revision: number;
+            /** @enum {string} */
+            action: "move";
+            /** Format: date */
+            day: string;
+            accountScope: string;
+            anchorId: string;
+            /** @enum {string} */
+            placement: "before" | "after";
         };
     };
     responses: never;

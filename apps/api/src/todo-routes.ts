@@ -49,6 +49,10 @@ const updateSchema = z.discriminatedUnion('action', [
   z.strictObject({ ...updateFields, action: z.literal('selectDay'), day: z.iso.date(), selected: z.boolean() }),
   z.strictObject({ ...updateFields, action: z.literal('archive') }),
   z.strictObject({ ...updateFields, action: z.literal('reorder'), day: z.iso.date(), direction: z.enum(['up', 'down']) }),
+  z.strictObject({
+    ...updateFields, action: z.literal('move'), day: z.iso.date(), accountScope,
+    anchorId: todoId, placement: z.enum(['before', 'after']),
+  }),
 ]).openapi('UpdateTodo');
 
 const todoPath = '/api/v1/todos';
@@ -116,7 +120,7 @@ function nextPosition(items: StoredTodo[]) {
 
 function updatedItems(
   items: StoredTodo[], item: StoredTodo, update: z.infer<typeof updateSchema>, now: Date, today: string,
-): TodoChange[] {
+): TodoChange[] | null {
   switch (update.action) {
     case 'edit':
       return update.title === item.todo.title ? [] : [
@@ -132,13 +136,28 @@ function updatedItems(
     }
     case 'archive':
       return [{ ...item, todo: { ...item.todo, archivedAt: now.toISOString() } }];
-    case 'reorder': {
+    case 'reorder':
+    case 'move': {
       const inToday = item.todo.todayOn === today;
       const list = items.filter(({ todo }) => !todo.archivedAt && (todo.todayOn === today) === inToday);
       const index = list.indexOf(item);
-      const neighbor = list[index + (update.direction === 'up' ? -1 : 1)];
-      if (!neighbor) return [];
-      return [{ ...item, position: neighbor.position }, { ...neighbor, position: item.position }];
+      let destination: number;
+      if (update.action === 'reorder') {
+        destination = index + (update.direction === 'up' ? -1 : 1);
+      } else {
+        const anchorIndex = list.findIndex(({ todo }) => todo.id === update.anchorId);
+        if (anchorIndex === -1) return null;
+        if (anchorIndex === index) return [];
+        // Removing the dragged item shifts any anchor that followed it one place up.
+        destination = anchorIndex + (update.placement === 'after' ? 1 : 0) - (index < anchorIndex ? 1 : 0);
+      }
+      if (!list[destination] || destination === index) return [];
+
+      const start = Math.min(index, destination);
+      const reordered = list.slice(start, Math.max(index, destination) + 1);
+      reordered.splice(index - start, 1);
+      reordered.splice(destination - start, 0, item);
+      return reordered.map((entry, offset) => ({ ...entry, position: list[start + offset].position }));
     }
   }
 }
@@ -169,8 +188,9 @@ export function registerTodoRoutes(app: OpenAPIHono<PrivateEnv>, repository: Tod
       return matchesCreation(snapshot, id, title) ? c.json(list, 200) : c.json(conflictFor(list), 409);
     }
 
+    const first = snapshot.items[0];
     const saved = await repository.write(owner, snapshot.revision, [{
-      position: nextPosition(snapshot.items),
+      position: first ? first.position - 1 : 1,
       todo: { id, title, createdAt: clock().toISOString(), completedAt: null, archivedAt: null, todayOn: null },
     }]);
     const confirmed = saved || matchesCreation(await repository.read(owner, id), id, title);
@@ -183,7 +203,7 @@ export function registerTodoRoutes(app: OpenAPIHono<PrivateEnv>, repository: Tod
     const owner = c.get('todoOwner');
     const pages = c.req.valid('query');
     const update = c.req.valid('json');
-    if (update.action === 'edit' && update.accountScope !== scopeFor(owner)) {
+    if ('accountScope' in update && update.accountScope !== scopeFor(owner)) {
       return c.json(conflictFor(await currentList(owner, pages)), 409);
     }
     const snapshot = await repository.read(owner, update.id);
@@ -199,6 +219,7 @@ export function registerTodoRoutes(app: OpenAPIHono<PrivateEnv>, repository: Tod
     }
 
     const changes = updatedItems(snapshot.items, item, update, now, today);
+    if (!changes) return c.json(conflictFor(await currentList(owner, pages)), 409);
     if (changes.length === 0) return c.json(await currentList(owner, pages), 200);
 
     const saved = await repository.write(owner, snapshot.revision, changes);
