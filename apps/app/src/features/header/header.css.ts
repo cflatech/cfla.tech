@@ -9,6 +9,7 @@ export const headerOutside = style({
         [headerLayer]: {
             position: "sticky",
             top: 0,
+            zIndex: 1,
             backgroundColor: "Canvas",
             background: vars.color.main,
             display: "flex",
