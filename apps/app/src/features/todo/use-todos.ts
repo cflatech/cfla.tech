@@ -17,7 +17,7 @@ export function useTodos() {
 
 	const run = useCallback(
 		async (request: RequestTodos, failureMessage: string) => {
-			if (inFlight.current) return false;
+			if (inFlight.current) return;
 			inFlight.current = true;
 			setPending(true);
 
@@ -36,11 +36,14 @@ export function useTodos() {
 				switch (result.state) {
 					case "ok":
 						setError("");
-						return true;
+						break;
 					case "conflict":
 						setError(
 							"リストが更新されたため、最新の内容を表示しています。もう一度操作してください。",
 						);
+						break;
+					case "notFound":
+						setError("対象のTODOは見つかりませんでした。");
 						break;
 					case "unauthenticated":
 						pages.current = {};
@@ -56,13 +59,13 @@ export function useTodos() {
 						setError(failureMessage);
 						break;
 				}
+				return result.state;
 			} catch {
 				setError(failureMessage);
 			} finally {
 				inFlight.current = false;
 				setPending(false);
 			}
-			return false;
 		},
 		[],
 	);

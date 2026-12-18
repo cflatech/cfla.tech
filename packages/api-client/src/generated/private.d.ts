@@ -49,6 +49,7 @@ export interface components {
             code: "UNAUTHENTICATED";
         };
         TodoList: {
+            accountScope: string;
             backlog: components["schemas"]["TodoPage"];
             selected: components["schemas"]["TodoPage"];
             archive: components["schemas"]["TodoPage"];
@@ -76,6 +77,7 @@ export interface components {
             todayOn: string | null;
         };
         TodoConflict: {
+            accountScope: string;
             backlog: components["schemas"]["TodoPage"];
             selected: components["schemas"]["TodoPage"];
             archive: components["schemas"]["TodoPage"];
@@ -91,6 +93,13 @@ export interface components {
             title: string;
         };
         UpdateTodo: {
+            id: string;
+            revision: number;
+            /** @enum {string} */
+            action: "edit";
+            title: string;
+            accountScope: string;
+        } | {
             id: string;
             revision: number;
             /** @enum {string} */
@@ -299,6 +308,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        accountScope: string;
                         backlog: components["schemas"]["TodoPage"];
                         selected: components["schemas"]["TodoPage"];
                         archive: components["schemas"]["TodoPage"];

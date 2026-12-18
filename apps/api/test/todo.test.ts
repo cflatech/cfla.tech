@@ -66,6 +66,30 @@ test('TODO lifecycle survives closing and reopening the SQLite database', async 
 
     await update(first, { action: 'complete', checked: true });
     assert.equal(list.selected.items[0].completedAt, now.toISOString());
+    const beforeEdit = list;
+    const editFields = { action: 'edit', accountScope: list.accountScope };
+    await update(first, { ...editFields, title: '  変更したタスク  ' });
+    assert.deepEqual(list.selected.items, [
+      { ...beforeEdit.selected.items[0], title: '変更したタスク' },
+      ...beforeEdit.selected.items.slice(1),
+    ]);
+    assert.equal(list.revision, beforeEdit.revision + 1);
+
+    const staleEdit = await request('PATCH', {
+      id: first, ...editFields, title: '古い編集', revision: beforeEdit.revision,
+    });
+    assert.equal(staleEdit.status, 409);
+    assert.deepEqual(staleEdit.body, { ...list, code: 'TODO_CONFLICT' });
+    const afterEdit = list;
+    await update(first, { ...editFields, title: '変更したタスク' });
+    assert.deepEqual(list, afterEdit);
+
+    await update(first, { ...editFields, title: 'さらに変更したタスク' });
+    assert.deepEqual(await request('POST', { id: first, title: '最初のタスク' }), { status: 200, body: list });
+    for (const title of ['変更したタスク', 'さらに変更したタスク']) {
+      assert.equal((await request('POST', { id: first, title })).status, 409);
+    }
+
     await update(first, { action: 'complete', checked: false });
     assert.equal(list.selected.items[0].completedAt, null);
     now = new Date('2026-12-09T14:59:00.000Z');
@@ -76,6 +100,11 @@ test('TODO lifecycle survives closing and reopening the SQLite database', async 
     assert.equal(list.archive.items[1].completedAt, now.toISOString());
     assert.equal(list.archive.items[0].archivedAt, now.toISOString());
     assert.equal(list.archive.items[0].completedAt, null);
+    const archivedEdit = await request('PATCH', {
+      id: first, ...editFields, title: 'アーカイブの編集', revision: list.revision,
+    });
+    assert.equal(archivedEdit.status, 404);
+    assert.deepEqual(archivedEdit.body, { ...list, code: 'TODO_NOT_FOUND' });
 
     const savedArchive = list.archive;
     repository.close();
@@ -89,6 +118,7 @@ test('TODO lifecycle survives closing and reopening the SQLite database', async 
     assert.equal(reopened.body.today, '2026-12-10');
     assert.equal(reopened.body.rolloverInMs, 86_400_000);
     assert.equal(reopened.body.backlog.items[0].todayOn, '2026-12-09');
+    assert.deepEqual(await request('POST', { id: first, title: '最初のタスク' }), reopened);
 
     const staleDay = await request('PATCH', { id: second, action: 'reorder', direction: 'up', day: list.today, revision: list.revision });
     assert.equal(staleDay.status, 409);
@@ -117,14 +147,22 @@ test('opens an existing version 2 database without losing TODOs', async (t) => {
 
   const db = new DatabaseSync(file);
   try {
-    db.exec('DROP INDEX todos_by_position; PRAGMA user_version = 2;');
+    db.exec('DROP TABLE todo_creation_titles; DROP INDEX todos_by_position; PRAGMA user_version = 2;');
   } finally {
     db.close();
   }
 
   const reopened = new SqliteTodoRepository(file);
   try {
-    assert.deepEqual(await useApi(reopened, clock)('GET'), created);
+    const request = useApi(reopened, clock);
+    assert.deepEqual(await request('GET'), created);
+    const edited = await request('PATCH', {
+      id: first, action: 'edit', title: '改名後のタスク', accountScope: created.body.accountScope,
+      revision: created.body.revision,
+    });
+    assert.equal(edited.status, 200);
+    assert.equal(edited.body.backlog.items[0].title, '改名後のタスク');
+    assert.deepEqual(await request('POST', { id: first, title: '保存済みのタスク' }), edited);
   } finally {
     reopened.close();
   }
@@ -177,6 +215,15 @@ test('TODO titles reject NUL and titles over 256 code units before saving', asyn
   assert.equal(created.status, 200);
   assert.equal(created.body.backlog.items[0].title, title);
   assert.deepEqual(await request('POST', { id: first, title }), created);
+
+  for (const invalidTitle of ['   ', 'A\0B', 'a'.repeat(257)]) {
+    const result = await request('PATCH', {
+      id: first, action: 'edit', title: invalidTitle, revision: created.body.revision,
+      accountScope: created.body.accountScope,
+    });
+    assert.equal(result.status, 400);
+  }
+  assert.deepEqual(await request('GET'), created);
 });
 
 test('TODO reads, updates, and conflicts return bounded pages in stable order', async (t) => {

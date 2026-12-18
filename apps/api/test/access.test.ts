@@ -65,14 +65,37 @@ test('TODO API scopes reads and writes to the verified Access identity', async (
   assert.equal(firstList.backlog.items[0].title, '所有者のタスク');
 
   const secondList = await (await request(second, 'GET')).json();
+  assert.notEqual(secondList.accountScope, firstList.accountScope);
   assert.deepEqual(secondList.backlog.items, []);
   assert.equal(secondList.revision, 0);
   const crossAccount = await request(second, 'PATCH', { id, action: 'archive', revision: 0 });
   assert.equal(crossAccount.status, 404);
   assert.deepEqual((await crossAccount.json()).backlog.items, []);
-  assert.equal((await request(second, 'POST', { id, title: '別のタスク' })).status, 200);
+  const crossAccountEdit = await request(second, 'PATCH', {
+    id, action: 'edit', title: '上書き', revision: 0, accountScope: secondList.accountScope,
+  });
+  assert.equal(crossAccountEdit.status, 404);
+  assert.deepEqual((await crossAccountEdit.json()).backlog.items, []);
+  const secondAdded = await request(second, 'POST', { id, title: '別のタスク' });
+  assert.equal(secondAdded.status, 200);
+  const secondCurrent = await secondAdded.json();
+  assert.equal(secondCurrent.revision, firstList.revision);
+  const staleAccountEdit = await request(second, 'PATCH', {
+    id, action: 'edit', title: '切り替え前の下書き', revision: firstList.revision, accountScope: firstList.accountScope,
+  });
+  assert.equal(staleAccountEdit.status, 409);
+  const conflict = await staleAccountEdit.json();
+  assert.equal(conflict.code, 'TODO_CONFLICT');
+  assert.equal(conflict.accountScope, secondCurrent.accountScope);
+  assert.equal(conflict.revision, secondCurrent.revision);
+  assert.deepEqual(conflict.backlog, secondCurrent.backlog);
+  const secondAfter = await (await request(second, 'GET')).json();
+  assert.equal(secondAfter.revision, secondCurrent.revision);
+  assert.deepEqual(secondAfter.backlog, secondCurrent.backlog);
 
-  const firstAfter = await (await request(first, 'GET')).json();
+  const refreshed = await sign({ subject: 'todo-owner', expiration: '10m' });
+  const firstAfter = await (await request(refreshed, 'GET')).json();
+  assert.equal(firstAfter.accountScope, firstList.accountScope);
   assert.deepEqual(firstAfter.backlog, firstList.backlog);
   assert.equal(firstAfter.revision, firstList.revision);
 

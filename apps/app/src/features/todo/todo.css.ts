@@ -129,6 +129,21 @@ export const rowHeader = style({
 	gap: "0.75rem",
 });
 
+export const rowHeaderActions = style({
+	display: "flex",
+	gap: "0.375rem",
+});
+
+export const editor = style({
+	display: "grid",
+	minWidth: 0,
+	gap: "0.375rem",
+	fontSize: "0.875rem",
+	overflowWrap: "anywhere",
+});
+
+export const detachedEditor = style([row, { marginBottom: "1rem" }]);
+
 export const taskLabel = style({
 	display: "flex",
 	alignItems: "start",
@@ -247,7 +262,7 @@ export const actions = style({
 	marginInlineStart: "auto",
 	gap: "0.375rem",
 });
-globalStyle(`.${actions} > button`, {
+globalStyle(`.${actions} > button, .${rowHeaderActions} > button`, {
 	"@media": {
 		"(pointer: coarse), (max-width: 47.99rem)": {
 			minWidth: "2.75rem",

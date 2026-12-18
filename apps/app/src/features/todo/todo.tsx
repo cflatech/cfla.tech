@@ -1,5 +1,12 @@
 import type { components } from "@cfla/api-client/private";
-import { type FormEvent, useRef, useState } from "react";
+import {
+	type FormEvent,
+	type ReactNode,
+	useEffect,
+	useId,
+	useRef,
+	useState,
+} from "react";
 import * as styles from "./todo.css";
 import { createTodo, updateTodo } from "./todo-functions";
 import { useTodos } from "./use-todos";
@@ -19,17 +26,47 @@ const dayFormat = new Intl.DateTimeFormat("ja-JP", {
 });
 
 type TodoActions = {
+	edit: (todo: Todo, trigger: HTMLButtonElement) => void;
 	complete: (id: string, checked: boolean) => void;
 	selectDay: (id: string, selected: boolean) => void;
 	archive: (id: string) => void;
 	reorder: (id: string, direction: "up" | "down") => void;
 };
 
+type TitleEdit = {
+	id: string;
+	title: string;
+	revision: number;
+	state: "editing" | "conflict" | "notFound";
+};
+
 export function TodoPage() {
-	const { list, error, pending, refresh, changePage, save } = useTodos();
+	const todos = useTodos();
+	// Form state belongs to the verified account for the current list.
+	return <TodoPageContent key={todos.list?.accountScope} {...todos} />;
+}
+
+function TodoPageContent({
+	list,
+	error,
+	pending,
+	refresh,
+	changePage,
+	save,
+}: ReturnType<typeof useTodos>) {
 	const [title, setTitle] = useState("");
+	const [edit, setEdit] = useState<TitleEdit | null>(null);
+	const editTrigger = useRef<HTMLButtonElement>(null);
 	// Reuse the submission ID if the request was saved but the reply was lost.
 	const submission = useRef<components["schemas"]["CreateTodo"] | null>(null);
+	const editedTodo =
+		edit &&
+		(list?.selected.items.find(({ id }) => id === edit.id) ??
+			list?.backlog.items.find(({ id }) => id === edit.id));
+	const editUnavailable =
+		edit !== null &&
+		(edit.state === "notFound" ||
+			list?.archive.items.some(({ id }) => id === edit.id) === true);
 
 	async function addTodo(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
@@ -45,17 +82,57 @@ export function TodoPage() {
 		}
 		const body = submission.current;
 		const backlog = Math.floor(list.backlog.total / list.backlog.pageSize) + 1;
-		if (
-			await save((pages) =>
-				createTodo({ data: { body, pages: { ...pages, backlog } } }),
-			)
-		) {
+		const result = await save((pages) =>
+			createTodo({ data: { body, pages: { ...pages, backlog } } }),
+		);
+		if (result === "ok") {
 			submission.current = null;
 			setTitle((value) => (value === title ? "" : value));
 		}
 	}
 
+	function closeEditor() {
+		setEdit(null);
+		const trigger = editTrigger.current;
+		window.requestAnimationFrame(() => trigger?.focus());
+	}
+
+	async function saveTitle(title: string) {
+		if (pending || !edit || !list || editUnavailable) return;
+		if (edit.state === "conflict" && !editedTodo) return;
+
+		const revision = edit.state === "conflict" ? list.revision : edit.revision;
+		const result = await save((pages) =>
+			updateTodo({
+				data: {
+					pages,
+					body: {
+						action: "edit",
+						id: edit.id,
+						revision,
+						title,
+						accountScope: list.accountScope,
+					},
+				},
+			}),
+		);
+		if (result === "ok" || result === "unauthenticated") {
+			closeEditor();
+		} else if (result === "conflict" || result === "notFound") {
+			setEdit((current) => current && { ...current, state: result });
+		}
+	}
+
 	const actions: TodoActions | null = list && {
+		edit: (todo, trigger) => {
+			editTrigger.current = trigger;
+			setEdit({
+				id: todo.id,
+				title: todo.title,
+				revision: list.revision,
+				state: "editing",
+			});
+		},
 		complete: (id, checked) =>
 			void save((pages) =>
 				updateTodo({
@@ -106,6 +183,23 @@ export function TodoPage() {
 			),
 	};
 
+	const editor = edit && {
+		id: edit.id,
+		form: (
+			<TodoTitleEditor
+				edit={edit}
+				currentTodo={editedTodo ?? undefined}
+				unavailable={editUnavailable}
+				pending={pending}
+				onChange={(title) =>
+					setEdit((current) => current && { ...current, title })
+				}
+				onCancel={closeEditor}
+				onSave={saveTitle}
+			/>
+		),
+	};
+
 	return (
 		<div className={styles.page}>
 			<header className={styles.pageHeading}>
@@ -118,6 +212,9 @@ export function TodoPage() {
 			)}
 			{list && actions ? (
 				<>
+					{editor && !editedTodo && (
+						<div className={styles.detachedEditor}>{editor.form}</div>
+					)}
 					<div className={styles.columns}>
 						<section className={styles.todayPanel} aria-labelledby="todo-today">
 							<div className={styles.panelHeading}>
@@ -128,6 +225,7 @@ export function TodoPage() {
 								page={list.selected}
 								inToday
 								actions={actions}
+								editor={editor}
 								pending={pending}
 							/>
 							<TodoPager
@@ -170,6 +268,7 @@ export function TodoPage() {
 								page={list.backlog}
 								inToday={false}
 								actions={actions}
+								editor={editor}
 								pending={pending}
 							/>
 							<TodoPager
@@ -220,15 +319,112 @@ export function TodoPage() {
 	);
 }
 
+function TodoTitleEditor({
+	edit,
+	currentTodo,
+	unavailable,
+	pending,
+	onChange,
+	onCancel,
+	onSave,
+}: {
+	edit: TitleEdit;
+	currentTodo?: Todo;
+	unavailable: boolean;
+	pending: boolean;
+	onChange: (title: string) => void;
+	onCancel: () => void;
+	onSave: (title: string) => Promise<void>;
+}) {
+	const inputId = useId();
+	const input = useRef<HTMLInputElement>(null);
+	useEffect(() => input.current?.focus(), []);
+
+	const title = edit.title.trim();
+	const valid =
+		title.length > 0 && title.length <= 256 && !title.includes("\0");
+	const conflict = edit.state === "conflict";
+	const canSave =
+		valid && !pending && !unavailable && (!conflict || !!currentTodo);
+
+	return (
+		<form
+			className={styles.editor}
+			onSubmit={(event) => {
+				event.preventDefault();
+				if (canSave) void onSave(title);
+			}}
+			onKeyDown={(event) => {
+				if (
+					event.key === "Escape" &&
+					!event.nativeEvent.isComposing &&
+					!pending
+				) {
+					event.preventDefault();
+					onCancel();
+				}
+			}}
+		>
+			<label htmlFor={inputId}>TODOのタイトル</label>
+			<input
+				className={styles.input}
+				id={inputId}
+				ref={input}
+				type="text"
+				value={edit.title}
+				aria-invalid={!valid || undefined}
+				aria-describedby={!valid ? `${inputId}-error` : undefined}
+				readOnly={pending || unavailable}
+				onChange={(event) => onChange(event.target.value)}
+			/>
+			{!valid && (
+				<p id={`${inputId}-error`}>タイトルを1〜256文字で入力してください。</p>
+			)}
+			{unavailable ? (
+				<p role="status">アーカイブ済みか、編集できなくなったTODOです。</p>
+			) : conflict ? (
+				<p role="status">
+					{currentTodo
+						? `現在のタイトル「${currentTodo.title}」`
+						: "一覧で対象のTODOを表示してから再保存してください。"}
+				</p>
+			) : (
+				!currentTodo && (
+					<p role="status">編集中のTODOがこのページにありません。</p>
+				)
+			)}
+			<div className={styles.actions}>
+				<button
+					className={styles.selectButton}
+					type="submit"
+					disabled={!canSave}
+				>
+					{conflict ? "再保存" : "保存"}
+				</button>
+				<button
+					className={styles.actionButton}
+					type="button"
+					disabled={pending}
+					onClick={onCancel}
+				>
+					キャンセル
+				</button>
+			</div>
+		</form>
+	);
+}
+
 function TodoList({
 	page,
 	inToday,
 	actions,
+	editor,
 	pending,
 }: {
 	page: TodoListPage;
 	inToday: boolean;
 	actions: TodoActions;
+	editor: { id: string; form: ReactNode } | null;
 	pending: boolean;
 }) {
 	const { items: todos, pageSize, total } = page;
@@ -248,28 +444,43 @@ function TodoList({
 			{todos.map((todo, index) => (
 				<li key={todo.id} className={styles.row}>
 					<div className={styles.rowHeader}>
-						<label className={styles.taskLabel}>
-							<input
-								className={styles.checkbox}
-								type="checkbox"
+						{editor?.id === todo.id ? (
+							editor.form
+						) : (
+							<label className={styles.taskLabel}>
+								<input
+									className={styles.checkbox}
+									type="checkbox"
+									disabled={pending}
+									checked={todo.completedAt !== null}
+									onChange={(event) =>
+										actions.complete(todo.id, event.target.checked)
+									}
+								/>
+								<span className={styles.taskTitle}>{todo.title}</span>
+							</label>
+						)}
+						<div className={styles.rowHeaderActions}>
+							<button
+								className={styles.actionButton}
+								type="button"
+								aria-label={`「${todo.title}」を編集`}
+								disabled={pending || editor !== null}
+								onClick={(event) => actions.edit(todo, event.currentTarget)}
+							>
+								編集
+							</button>
+							<button
+								className={styles.archiveButton}
+								type="button"
+								aria-label={`「${todo.title}」をアーカイブ`}
+								title="アーカイブ"
 								disabled={pending}
-								checked={todo.completedAt !== null}
-								onChange={(event) =>
-									actions.complete(todo.id, event.target.checked)
-								}
-							/>
-							<span className={styles.taskTitle}>{todo.title}</span>
-						</label>
-						<button
-							className={styles.archiveButton}
-							type="button"
-							aria-label={`「${todo.title}」をアーカイブ`}
-							title="アーカイブ"
-							disabled={pending}
-							onClick={() => actions.archive(todo.id)}
-						>
-							<span className={styles.trashIcon} aria-hidden="true" />
-						</button>
+								onClick={() => actions.archive(todo.id)}
+							>
+								<span className={styles.trashIcon} aria-hidden="true" />
+							</button>
+						</div>
 					</div>
 					<div className={styles.rowFooter}>
 						<TodoDates todo={todo} />
