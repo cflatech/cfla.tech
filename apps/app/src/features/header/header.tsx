@@ -20,6 +20,9 @@ export function Header() {
                                 <Link to={link} className={headerListItemLink}>{title}</Link>
                             </li>
                         ))}
+                        <li className={headerListItem}>
+                            <a href="https://news.cfla.tech/" className={headerListItemLink}>News</a>
+                        </li>
                     </ul>
                 </nav>
             </div>
