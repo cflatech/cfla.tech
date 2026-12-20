@@ -1,6 +1,7 @@
 import { style } from "@vanilla-extract/css";
 import { header as headerLayer } from "../../styles/layers.css";
 import { vars } from "../../styles/theme.css";
+import { zIndex } from "../../styles/z-index";
 
 
 
@@ -9,7 +10,7 @@ export const headerOutside = style({
         [headerLayer]: {
             position: "sticky",
             top: 0,
-            zIndex: 1,
+            zIndex: zIndex.header,
             backgroundColor: "Canvas",
             background: vars.color.main,
             display: "flex",
